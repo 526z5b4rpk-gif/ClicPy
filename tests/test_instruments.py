@@ -143,6 +143,34 @@ class TestAppareilsSimules(unittest.TestCase):
         with self.assertRaises(ins.InstrumentError):
             ins.run(cfg, send=False)
 
+    def test_un_seul_appareil(self):
+        # Configuration à un seul appareil : formule sur « a » uniquement
+        cfg = ins.parse_config({"backend": SIM, "formula": "a * 2",
+                                "instruments": {"a": {"resource": "TCPIP::192.168.1.10::INSTR",
+                                                      "setup": ["SIM:VAL 1.000000e+01"]}}})
+        self.assertEqual(ins.run(cfg, send=False)[0].result, 20.0)
+
+    def test_appareil_absent_mode_partiel(self):
+        cfg = config()
+        cfg.instruments[1].resource = "TCPIP::192.168.1.99::INSTR"
+        with self.assertRaises(ins.InstrumentError):      # mode strict
+            with ins.Bench(cfg.instruments, cfg.backend):
+                pass
+        with ins.Bench(cfg.instruments, cfg.backend, partial=True) as bench:
+            self.assertEqual(list(bench.instruments), ["a"])
+            self.assertIn("b", bench.failed)
+            values, errors = bench.read_each()
+            self.assertEqual(values, {"a": 10.0})
+            self.assertEqual(bench.reconnect_failed(), [])  # toujours absent
+
+    def test_aucun_appareil_mode_partiel(self):
+        cfg = config()
+        for inst in cfg.instruments:
+            inst.resource = "TCPIP::192.168.1.99::INSTR"
+        with self.assertRaises(ins.InstrumentError):
+            with ins.Bench(cfg.instruments, cfg.backend, partial=True):
+                pass
+
     def test_idn(self):
         lines = ins.identify(["TCPIP::192.168.1.10::INSTR", "TCPIP::192.168.1.11::INSTR"],
                              backend=SIM)

@@ -65,22 +65,45 @@ class MeasureWorker(threading.Thread):
     def stop(self) -> None:
         self.stop_event.set()
 
+    RETRY_SECONDS = 5  # nouvelle tentative pour un appareil absent
+
     def run(self) -> None:
         try:
-            bench = ins.Bench(self.configs, self.backend).__enter__()
+            # partial : un appareil absent n'empêche pas d'afficher l'autre
+            bench = ins.Bench(self.configs, self.backend, partial=True).__enter__()
         except (ins.InstrumentError, ins.ConfigError) as exc:
             self.out.put(("connect_error", str(exc)))
             self.out.put(("stopped",))
             return
         try:
-            self.out.put(("connected", {n: i.idn for n, i in bench.instruments.items()}))
+            self.out.put(("connected", {n: i.idn for n, i in bench.instruments.items()},
+                          dict(bench.failed)))
+            last_retry = time.monotonic()
+            known = set(bench.instruments)
+            retry = None
             while not self.stop_event.is_set():
                 start = time.monotonic()
+                # Nouvel essai en arrière-plan : un appareil éteint peut mettre
+                # plusieurs secondes à échouer, sans figer la mesure des autres.
+                if (bench.failed and start - last_retry >= self.RETRY_SECONDS
+                        and (retry is None or not retry.is_alive())):
+                    last_retry = start
+                    retry = threading.Thread(target=bench.reconnect_failed, daemon=True,
+                                             name="reconnexion")
+                    retry.start()
+                back = set(bench.instruments) - known
+                if back:
+                    known |= back
+                    self.out.put(("connected", {n: bench.instruments[n].idn for n in back},
+                                  dict(bench.failed)))
                 values, errors = bench.read_each()
+                errors.update(dict(bench.failed))
                 self.out.put(("values", values, errors))
                 remaining = self.interval - (time.monotonic() - start)
                 if remaining > 0:
                     self.stop_event.wait(remaining)
+            if retry is not None:
+                retry.join(timeout=max(c.timeout_ms for c in self.configs) / 1000 + 2)
         except Exception as exc:  # ne jamais laisser le fil mourir en silence
             self.out.put(("connect_error", f"Erreur inattendue : {exc}"))
         finally:
@@ -482,7 +505,18 @@ class App:
         if kind == "connected":
             for name, idn in event[1].items():
                 self.idn_labels[name].configure(text=short_model(idn))
-            self.set_status("Cliquez sur une valeur pour l'envoyer.")
+                self.error_labels[name].configure(text="")
+            failed = event[2] if len(event) > 2 else {}
+            for name, message in failed.items():
+                self.idn_labels[name].configure(text="non connecté")
+                self.error_labels[name].configure(text=message)
+            if failed and len(failed) < len(self.resource_vars):
+                missing = ", ".join(n.upper() for n in failed)
+                self.set_status(f"{missing} absent : nouvel essai toutes les "
+                                f"{MeasureWorker.RETRY_SECONDS} s. Cliquez sur une "
+                                "valeur pour l'envoyer.")
+            else:
+                self.set_status("Cliquez sur une valeur pour l'envoyer.")
         elif kind == "connect_error":
             self.set_status(event[1], error=True)
         elif kind == "values":

@@ -105,8 +105,30 @@ class TestInterface(unittest.TestCase):
         self.pump(lambda: self.app.worker is None)
         self.assertEqual(str(self.app.send_buttons["a"].cget("state")), "disabled")
 
+    def test_un_appareil_absent(self):
+        # B renseigné mais absent : A s'affiche quand même et peut être envoyé
+        self.app.resource_vars["b"].set("TCPIP::192.168.1.99::INSTR")
+        self.app.start()
+        self.pump(lambda: self.app.latest["a"] is not None)
+        self.assertEqual(self.app.value_labels["a"].cget("text"), "10,000 V")
+        self.assertEqual(self.app.value_labels["b"].cget("text"), "—")
+        self.assertEqual(self.app.value_labels["result"].cget("text"), "—")
+        self.assertEqual(str(self.app.idn_labels["b"].cget("text")), "non connecté")
+        self.assertNotEqual(self.app.error_labels["b"].cget("text"), "")
+        self.assertIn("B absent", self.app.status.cget("text"))
+        self.assertEqual(self.send_to_target("a"), "10,000")
+
+    def test_une_seule_adresse(self):
+        self.app.resource_vars["b"].set("")
+        self.app.start()
+        self.pump(lambda: self.app.latest["a"] is not None)
+        self.assertEqual(self.app.value_labels["a"].cget("text"), "10,000 V")
+        self.assertEqual(str(self.app.send_buttons["b"].cget("state")), "disabled")
+
     def test_erreur_connexion(self):
+        # Aucun appareil ne répond : message d'erreur et arrêt
         self.app.resource_vars["a"].set("TCPIP::192.168.1.99::INSTR")
+        self.app.resource_vars["b"].set("TCPIP::192.168.1.98::INSTR")
         self.app.start()
         self.pump(lambda: self.app.worker is None)
         self.assertIn("Erreur", self.app.status.cget("text"))

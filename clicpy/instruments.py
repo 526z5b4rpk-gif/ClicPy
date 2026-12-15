@@ -364,9 +364,15 @@ class Bench:
             values = bench.read()      # {"a": 1.23, "b": 0.5}
     """
 
-    def __init__(self, instruments: list[InstrumentConfig], backend: str = ""):
+    def __init__(self, instruments: list[InstrumentConfig], backend: str = "",
+                 partial: bool = False):
+        """``partial`` : continuer avec les appareils qui répondent quand
+        d'autres sont absents (``failed`` donne la raison, ``reconnect_failed``
+        réessaie). Sinon, un seul appareil absent fait tout échouer."""
         self.configs = instruments
         self.backend = backend
+        self.partial = partial
+        self.failed: dict[str, str] = {}
         self.instruments: dict[str, Instrument] = {}
         self.rm = None
         self.pool = None
@@ -376,20 +382,41 @@ class Bench:
         self.pool = ThreadPoolExecutor(max_workers=len(self.configs),
                                        thread_name_prefix="visa")
         try:
-            futures = {cfg.name: self.pool.submit(Instrument, cfg, self.rm)
-                       for cfg in self.configs}
-            errors = []
-            for name, fut in futures.items():
-                try:
-                    self.instruments[name] = fut.result()
-                except InstrumentError as exc:
-                    errors.append(str(exc))
-            if errors:
-                raise InstrumentError("\n".join(errors))
+            self._connect(self.configs)
+            if self.failed and (not self.partial or not self.instruments):
+                raise InstrumentError("\n".join(self.failed.values()))
         except BaseException:
             self.__exit__(None, None, None)
             raise
         return self
+
+    def _connect(self, configs: list[InstrumentConfig]) -> list[str]:
+        """Connecte les appareils en parallèle ; renvoie ceux qui ont réussi."""
+        # Fil d'exécution dédié par appareil (et non le pool des lectures), pour
+        # qu'une reconnexion lente ne retarde pas la lecture des autres.
+        pool = ThreadPoolExecutor(max_workers=len(configs), thread_name_prefix="connexion")
+        try:
+            futures = {cfg.name: pool.submit(Instrument, cfg, self.rm) for cfg in configs}
+            return self._collect(futures)
+        finally:
+            pool.shutdown(wait=False)
+
+    def _collect(self, futures) -> list[str]:
+        ok = []
+        for name, fut in futures.items():
+            try:
+                self.instruments[name] = fut.result()
+                self.failed.pop(name, None)
+                ok.append(name)
+            except InstrumentError as exc:
+                self.failed[name] = str(exc)
+        return ok
+
+    def reconnect_failed(self) -> list[str]:
+        """Réessaie les appareils absents ; renvoie ceux qui sont revenus."""
+        if not self.failed:
+            return []
+        return self._connect([c for c in self.configs if c.name in self.failed])
 
     def read_each(self) -> tuple[dict[str, float], dict[str, str]]:
         """Lit tous les appareils en même temps.
@@ -397,8 +424,9 @@ class Bench:
         Renvoie (valeurs, erreurs) : un appareil en erreur n'empêche pas
         d'obtenir la valeur des autres.
         """
+        # copie : un appareil peut être reconnecté pendant la lecture
         futures = {name: self.pool.submit(inst.read)
-                   for name, inst in self.instruments.items()}
+                   for name, inst in list(self.instruments.items())}
         values, errors = {}, {}
         for name, fut in futures.items():
             try:

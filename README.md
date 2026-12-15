@@ -273,6 +273,18 @@ mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`), et l'interface
 s'ouvre ensuite directement en version repliée. **Ouvrir… / Enregistrer…**
 utilisent le même format que `mesure.json`.
 
+### Avec un seul appareil
+
+- **Interface** : laissez l'adresse de l'autre appareil vide, ou gardez-la. Un
+  appareil absent (éteint, débranché) est marqué « non connecté », l'autre est
+  mesuré et envoyé normalement, et l'absent est réessayé toutes les 5 secondes
+  en arrière-plan. Il réapparaît dès qu'il répond. Le résultat calculé reste
+  vide tant qu'il manque une valeur à la formule.
+- **Commande `mesure`** : ne déclarez qu'un appareil et adaptez la formule
+  (par exemple `"formula": "a"` ou `"a * 1000"`). En ligne de commande, un
+  appareil déclaré mais absent arrête la mesure, pour ne jamais envoyer de
+  résultat incomplet.
+
 ### Essayer sans appareil
 
 `exemples/mesure_simulee.json` simule un 34465A et un DMM6500 (nécessite
