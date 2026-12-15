@@ -1,0 +1,50 @@
+# Multimètres simulés pour les tests (pyvisa-sim).
+# La commande non-SCPI « SIM:VAL <x> » fixe la valeur renvoyée par READ?.
+spec: "1.1"
+
+devices:
+  keysight:
+    eom:
+      TCPIP INSTR: {q: "\n", r: "\n"}
+    error: '-113,"Undefined header"'
+    dialogues:
+      - q: "*IDN?"
+        r: "Keysight Technologies,34465A,MY12345678,A.03.01-02.40-03.01-00.52-02-01"
+      - q: "*CLS"
+      - q: "CONF:VOLT:DC"
+      - q: "CONF:CURR:DC"
+      - q: "SENS:VOLT:DC:RANG:AUTO ON"
+      - q: "SENS:VOLT:DC:NPLC 1"
+      - q: "SYST:ERR?"
+        r: '+0,"No error"'
+    properties:
+      value:
+        default: 10.0
+        getter: {q: "READ?", r: "{:+.9E}"}
+        setter: {q: "SIM:VAL {:e}"}
+        specs: {type: float}
+
+  keithley:
+    eom:
+      TCPIP INSTR: {q: "\n", r: "\n"}
+    error: '-113,"Undefined header"'
+    dialogues:
+      - q: "*IDN?"
+        r: "KEITHLEY INSTRUMENTS,MODEL DMM6500,04512345,1.7.12b"
+      - q: "*CLS"
+      - q: ':SENS:FUNC "CURR:DC"'
+      - q: ':SENS:FUNC "VOLT:DC"'
+      - q: "SYST:ERR?"
+        r: '0,"No error;0;0 0"'
+    properties:
+      value:
+        default: 4.0
+        getter: {q: ":READ?", r: "{:+.9E}"}
+        setter: {q: "SIM:VAL {:e}"}
+        specs: {type: float}
+
+resources:
+  TCPIP::192.168.1.10::INSTR:
+    device: keysight
+  TCPIP::192.168.1.11::INSTR:
+    device: keithley

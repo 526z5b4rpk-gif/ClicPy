@@ -10,6 +10,11 @@ readme = "README.md"
 requires-python = ">=3.8"
 dependencies = []
 
+[project.optional-dependencies]
+# Lecture des multimètres (commande « mesure ») : pip install .[visa]
+visa = ["pyvisa>=1.11", "pyvisa-py>=0.5"]
+test = ["pyvisa>=1.11", "pyvisa-py>=0.5", "pyvisa-sim>=0.5"]
+
 [project.scripts]
 clicpy = "clicpy.cli:main"
 

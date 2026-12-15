@@ -5,9 +5,7 @@ from __future__ import annotations
 import time
 
 from . import winapi as w
-
-CLEAR_MODES = ("ctrl-a", "home-end", "backspace", "none")
-TYPE_METHODS = ("unicode", "keys", "paste")
+from .constants import CLEAR_MODES, TYPE_METHODS
 
 
 def click(window: str | int | None, x: int, y: int, *, relative: bool = True,

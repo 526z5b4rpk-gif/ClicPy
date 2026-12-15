@@ -3,7 +3,8 @@
 Petit utilitaire Python pour **écrire dans une fenêtre Windows** en simulant la
 souris et le clavier : il clique dans un champ, l'efface, puis tape une valeur.
 
-- Aucune dépendance : seulement la bibliothèque standard (`ctypes` + API Win32 `SendInput`).
+- Aucune dépendance pour la saisie : seulement la bibliothèque standard (`ctypes` + API Win32 `SendInput`).
+- Lecture de multimètres Keysight 34465A / Keithley DMM6500 en Ethernet (VISA), en parallèle, avec calcul et envoi du résultat.
 - Gère les accents et tous les caractères Unicode (é, à, ç, €, emojis…), quelle que soit la disposition du clavier.
 - Coordonnées **relatives à la fenêtre** par défaut : le script fonctionne même si la fenêtre est déplacée.
 - Gère la mise à l'échelle de l'affichage (DPI 125 %, 150 %…), y compris en multi-écrans.
@@ -120,6 +121,111 @@ Chaque champ accepte les mêmes options que `fill_field` (`method`, `clear`,
 `enter`, `tab`, `delay`, `interval`, `relative`, `window`). Le fichier peut être
 enregistré avec le Bloc-notes, avec ou sans BOM.
 
+## Mesurer avec des multimètres et envoyer le résultat
+
+La commande `mesure` lit **en parallèle** plusieurs multimètres en VISA (SCPI),
+calcule un résultat (par défaut `a / b`) puis l'écrit dans la fenêtre cible.
+
+Appareils pris en charge (reconnus automatiquement avec `*IDN?`) :
+- **Keysight** 34465A (et 34460A, 34461A, 34470A, 34410A, 34411A) ;
+- **Keithley** DMM6500 (et DAQ6510, DMM7510, 2000, 2010…), en jeu de
+  commandes **SCPI** : sur la face avant, *Menu > Système > Paramètres >
+  Jeu de commandes*, et non TSP ;
+- tout autre appareil SCPI qui répond à `READ?` (requête modifiable).
+
+### Installation
+
+Cette partie nécessite `pyvisa`. Dans votre environnement virtuel :
+
+```bat
+pip install -r requirements.txt
+```
+
+`pyvisa-py` (installé avec) suffit pour l'Ethernet, sans autre logiciel. Si
+Keysight IO Libraries ou NI-VISA est installé, il est utilisé en priorité.
+
+### 1. Tester la connexion
+
+```bat
+python -m clicpy idn TCPIP::192.168.1.10::INSTR TCPIP::192.168.1.11::INSTR
+```
+
+```
+TCPIP::192.168.1.10::INSTR  ->  Keysight Technologies,34465A,MY12345678,...
+TCPIP::192.168.1.11::INSTR  ->  KEITHLEY INSTRUMENTS,MODEL DMM6500,04512345,...
+```
+
+L'adresse IP s'affiche sur la face avant de l'appareil (menu des paramètres
+réseau / LAN). Le PC et les appareils doivent être sur le même réseau.
+En cas d'échec avec `::INSTR`, essayez le port direct
+`TCPIP::192.168.1.10::5025::SOCKET`.
+
+### 2. Configurer (`exemples/mesure.json`)
+
+```json
+{
+  "instruments": {
+    "a": { "resource": "TCPIP::192.168.1.10::INSTR", "function": "VOLT:DC",
+           "range": "AUTO", "nplc": 1 },
+    "b": { "resource": "TCPIP::192.168.1.11::INSTR", "function": "CURR:DC" }
+  },
+  "formula": "a / b",
+  "format": { "decimals": 6, "decimal_separator": "," },
+  "target": { "window": "Mon application", "x": 120, "y": 80, "enter": true },
+  "interval": 1,
+  "count": 1,
+  "csv": ""
+}
+```
+
+| Clé | Rôle |
+|---|---|
+| `instruments` | Les appareils. Le nom (`a`, `b`, ou `tension`, `courant`…) est utilisé dans la formule |
+| `resource` | Adresse VISA de l'appareil |
+| `function` | Optionnel : `VOLT:DC`, `VOLT:AC`, `CURR:DC`, `CURR:AC`, `RES`, `FRES`, `FREQ`, `TEMP`… **Sans `function`, l'appareil garde le réglage de sa face avant** |
+| `range`, `nplc` | Optionnels : calibre (`"AUTO"` ou valeur) et temps d'intégration |
+| `setup`, `query` | Optionnels : commandes SCPI en plus, requête de lecture personnalisée |
+| `timeout_ms` | Délai de réponse (défaut 5000) |
+| `formula` | Calcul avec `+ - * /`, parenthèses et `abs()`, ex. `a / b * 1000` |
+| `format` | `decimals`, `decimal_separator` (`","` ou `"."`), `scientific`, `prefix`, `suffix` |
+| `target` | Où écrire : mêmes options que `write` (`window`, `x`, `y`, `clear`, `method`, `enter`, `tab`…) |
+| `interval`, `count` | Secondes entre deux mesures ; nombre de mesures (`0` = sans fin) |
+| `csv` | Fichier où enregistrer chaque mesure (s'ouvre dans Excel) |
+
+Les coordonnées du champ s'obtiennent avec `python -m clicpy capture`.
+
+### 3. Lancer
+
+```bat
+python -m clicpy mesure exemples\mesure.json --test     :: mesurer sans envoyer
+python -m clicpy mesure exemples\mesure.json            :: mesurer et envoyer
+python -m clicpy mesure exemples\mesure.json --count 0 --interval 2 --csv mesures.csv
+```
+
+```
+13:13:01  a=1.2345  b=0.5  ->  a / b = 2,469000  [envoyé]
+```
+
+Les deux appareils sont interrogés en même temps, chacun dans son propre fil
+d'exécution. Sans erreur, la valeur est écrite dans le champ. Une division par
+zéro ou un dépassement de calibre (OVLD) n'envoie rien. En mesure unique,
+l'erreur arrête le programme. En mesure répétée, elle est signalée et la mesure
+suivante a lieu normalement.
+
+En mesure répétée, ClicPy reprend la main sur la souris et le clavier à chaque
+envoi : n'utilisez pas le PC pendant ce temps.
+
+### Depuis Python
+
+```python
+from clicpy import instruments as ins
+
+config = ins.load_config("exemples/mesure.json")
+with ins.Bench(config.instruments) as bench:
+    v = bench.read()                 # {"a": 1.2345, "b": 0.5}
+print(v["a"] / v["b"])
+```
+
 ## Utilisation depuis Python
 
 ```python
@@ -172,5 +278,9 @@ avant, en revanche, est perdu.
 À lancer sous Windows, dans une session de bureau ouverte :
 
 ```bat
+pip install pyvisa pyvisa-py pyvisa-sim
 python -m unittest discover -s tests -v
 ```
+
+Les multimètres y sont simulés (`tests/sim_instruments.yaml`), donc aucun
+appareil n'est nécessaire.

@@ -122,8 +122,57 @@ def _cmd_info(args) -> int:
     return 0
 
 
+def _cmd_mesure(args) -> int:
+    """Lit les appareils en parallèle, calcule et envoie le résultat."""
+    from . import instruments as ins
+
+    config = ins.load_config(args.config)
+    if args.count is not None:
+        config.count = args.count
+    if args.interval is not None:
+        config.interval = args.interval
+    if args.csv is not None:
+        config.csv = args.csv
+    send = not args.test
+    if send and sys.platform != "win32":
+        print("Erreur : l'envoi vers une fenêtre nécessite Windows "
+              "(utilisez --test pour seulement mesurer).", file=sys.stderr)
+        return 1
+
+    names = [i.name for i in config.instruments]
+    print("Connexion aux appareils...")
+    for cfg in config.instruments:
+        print(f"  {cfg.name} : {cfg.resource}")
+    if config.count != 1:
+        print("Ctrl+C pour arrêter.")
+
+    def show(res):
+        heure = res.time.strftime("%H:%M:%S")
+        vals = "  ".join(f"{n}={res.values[n]:.9g}" for n in names if n in res.values)
+        if res.error:
+            print(f"{heure}  {vals}  ERREUR : {res.error}")
+        else:
+            etat = "envoyé" if res.sent else "non envoyé (--test)"
+            print(f"{heure}  {vals}  ->  {config.formula} = {res.text}  [{etat}]")
+
+    try:
+        ins.run(config, send=send, on_result=show)
+    except KeyboardInterrupt:
+        print("\nArrêté.")
+    return 0
+
+
+def _cmd_idn(args) -> int:
+    """Teste la connexion : *IDN? sur chaque adresse."""
+    from . import instruments as ins
+    for line in ins.identify(args.resources, backend=args.backend,
+                             timeout_ms=args.timeout):
+        print(line)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    from .core import CLEAR_MODES, TYPE_METHODS
+    from .constants import CLEAR_MODES, TYPE_METHODS
 
     p = argparse.ArgumentParser(
         prog="clicpy",
@@ -172,6 +221,24 @@ def build_parser() -> argparse.ArgumentParser:
                    help="attendre N secondes avant de commencer")
     s.set_defaults(func=_cmd_write)
 
+    s = sub.add_parser("mesure", help="lire des multimètres (VISA), calculer et "
+                                      "envoyer le résultat dans une fenêtre")
+    s.add_argument("config", help="fichier JSON de configuration (voir exemples/mesure.json)")
+    s.add_argument("--test", action="store_true",
+                   help="mesurer et calculer sans rien envoyer dans la fenêtre")
+    s.add_argument("--count", type=int, help="nombre de mesures (0 = sans fin)")
+    s.add_argument("--interval", type=float, help="secondes entre deux mesures")
+    s.add_argument("--csv", help="enregistrer les mesures dans ce fichier CSV")
+    s.set_defaults(func=_cmd_mesure)
+
+    s = sub.add_parser("idn", help="tester la connexion à des appareils (*IDN?)")
+    s.add_argument("resources", nargs="+",
+                   help="adresses VISA, ex. TCPIP::192.168.1.10::INSTR")
+    s.add_argument("--backend", default="",
+                   help="bibliothèque VISA : vide = automatique, @py = pyvisa-py")
+    s.add_argument("--timeout", type=int, default=5000, help="délai en ms (défaut 5000)")
+    s.set_defaults(func=_cmd_idn)
+
     s = sub.add_parser("run", help="exécuter un scénario JSON (plusieurs champs)")
     s.add_argument("file", help="fichier JSON du scénario")
     s.set_defaults(func=_cmd_run)
@@ -190,12 +257,12 @@ def _safe_console() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _safe_console()
-    if sys.platform != "win32":
-        print("Erreur : ClicPy ne fonctionne que sous Windows.", file=sys.stderr)
-        return 1
     args = build_parser().parse_args(argv)
+    if sys.platform != "win32" and args.command not in ("mesure", "idn"):
+        print("Erreur : cette commande ne fonctionne que sous Windows.", file=sys.stderr)
+        return 1
     try:
         return args.func(args)
-    except (LookupError, RuntimeError, ValueError, OSError) as exc:
+    except (LookupError, RuntimeError, ValueError, OSError, ArithmeticError) as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
         return 1

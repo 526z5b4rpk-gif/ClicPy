@@ -1,0 +1,26 @@
+{
+  "instruments": {
+    "a": {
+      "resource": "TCPIP::192.168.1.10::INSTR",
+      "function": "VOLT:DC",
+      "range": "AUTO",
+      "nplc": 1
+    },
+    "b": {
+      "resource": "TCPIP::192.168.1.11::INSTR",
+      "function": "CURR:DC"
+    }
+  },
+  "formula": "a / b",
+  "format": { "decimals": 6, "decimal_separator": ",", "suffix": "" },
+  "target": {
+    "window": "Mon application",
+    "x": 120,
+    "y": 80,
+    "clear": "ctrl-a",
+    "enter": true
+  },
+  "interval": 1,
+  "count": 1,
+  "csv": ""
+}
