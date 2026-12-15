@@ -1,0 +1,5 @@
+{
+  "title": "Presets",
+  "buttons": ["1,234", "2,456", "89,456"],
+  "target": { "window": "", "clear": "ctrl-a", "method": "unicode", "enter": true }
+}

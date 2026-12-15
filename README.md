@@ -349,6 +349,50 @@ If something goes wrong:
 Startup errors are also shown in a window and logged to
 `%APPDATA%\ClicPy\keypad.log`.
 
+## Preset buttons
+
+![ClicPy presets: one column, field not captured yet, three columns with labels](docs/presets.png)
+
+A tiny window built from a JSON file, with one button per predefined value.
+Clicking a button types its value into the target field (click, clear, type),
+exactly like `write`.
+
+```json
+{
+  "title": "Presets",
+  "buttons": ["1,234", "2,456", "89,456"],
+  "target": { "window": "", "clear": "ctrl-a", "method": "unicode", "enter": true }
+}
+```
+
+Start it by **double-clicking `presets.bat`** (it opens `examples\presets.json`),
+or with your own file:
+
+```bat
+presets.bat my_values.json
+python -m clicpy presets my_values.json
+```
+
+1. Click **⌖ Field**, hover over the target field in the other application and
+   press **Ctrl** (Esc cancels). The field (window, x, y) is saved into the
+   JSON file, so this is needed only once.
+2. Click a button: its value is typed into the field.
+
+Values are typed exactly as written: `"1,234"` stays `1,234`. The line under
+the buttons shows the target field and the last value sent.
+
+| Key | Purpose |
+|---|---|
+| `buttons` | The values: `"1,234"`, or `{"label": "Low", "value": "1,234"}` to show another text. A button can override `enter`, `tab`, `clear`, `method`, `delay`, `interval` |
+| `target` | Where to type: same options as `write` (`window`, `x`, `y`, `clear`, `method`, `enter`, `tab`…). `window`, `x`, `y` are filled in by **⌖ Field** |
+| `title` | Window title (default `Presets`) |
+| `columns` | Number of button columns (default 1) |
+| `width`, `font_size` | Button width in characters (default 10) and text size (default 14) |
+| `topmost` | Stay on top (default `true`) |
+
+The window position is saved into the file on close. You can create as many
+files as you need, one per set of values.
+
 ## Using it from Python
 
 ```python

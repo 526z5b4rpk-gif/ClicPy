@@ -176,6 +176,11 @@ def _cmd_keypad(args) -> int:
     return keypad_main(reset=args.reset)
 
 
+def _cmd_presets(args) -> int:
+    from .presets import main as presets_main
+    return presets_main(args.file)
+
+
 def _cmd_gui(args) -> int:
     from .gui import main as gui_main
     return gui_main(args.config)
@@ -288,6 +293,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="move the keypad back to the bottom right of the screen")
     s.set_defaults(func=_cmd_keypad)
 
+    s = sub.add_parser("presets", help="window with one button per predefined value "
+                                       "(from a JSON file)")
+    s.add_argument("file", help="presets JSON file (see examples/presets.json)")
+    s.set_defaults(func=_cmd_presets)
+
     s = sub.add_parser("gui", help="graphical interface: continuous measurements and sending")
     s.add_argument("config", nargs="?", help="JSON settings file (optional)")
     s.set_defaults(func=_cmd_gui)
@@ -336,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     _safe_console()
     args = build_parser().parse_args(argv)
     if sys.platform != "win32" and args.command not in ("measure", "idn", "gui", "diag", "scpi",
-                                                     "keypad"):
+                                                     "keypad", "presets"):
         print("Error: this command only works on Windows.", file=sys.stderr)
         return 1
     try:
