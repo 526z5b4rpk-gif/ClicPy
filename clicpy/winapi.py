@@ -8,6 +8,7 @@ caractères accentués).
 from __future__ import annotations
 
 import ctypes
+import os
 import sys
 import time
 from ctypes import wintypes
@@ -18,18 +19,35 @@ if sys.platform != "win32":  # pragma: no cover - dépend de l'OS
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 
 # --------------------------------------------------------------------------
 # DPI : travailler en pixels physiques, sinon les coordonnées sont fausses
 # sur les écrans avec une mise à l'échelle (125 %, 150 %...).
 # --------------------------------------------------------------------------
-try:
-    ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)  # PER_MONITOR_DPI_AWARE
-except (OSError, AttributeError):
+def _enable_dpi_awareness() -> None:
+    # Windows 10 (1703+) / 11 : Per-Monitor v2
+    try:
+        user32.SetProcessDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except AttributeError:
+        pass
+    # Windows 8.1 : Per-Monitor
+    try:
+        if ctypes.WinDLL("shcore").SetProcessDpiAwareness(2) == 0:
+            return
+    except (OSError, AttributeError):
+        pass
+    # Windows Vista / 7
     try:
         user32.SetProcessDPIAware()
     except AttributeError:
         pass
+
+
+_enable_dpi_awareness()
 
 # --------------------------------------------------------------------------
 # Constantes
@@ -57,8 +75,22 @@ VK_END = 0x23
 VK_HOME = 0x24
 VK_DELETE = 0x2E
 
+VK_INSERT = 0x2D
+VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN = 0x25, 0x26, 0x27, 0x28
+VK_PRIOR, VK_NEXT = 0x21, 0x22  # Page préc. / Page suiv.
+
 # Touches qui nécessitent le drapeau "extended"
-_EXTENDED_KEYS = {VK_DELETE, VK_HOME, VK_END}
+_EXTENDED_KEYS = {VK_DELETE, VK_INSERT, VK_HOME, VK_END, VK_PRIOR, VK_NEXT,
+                  VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN}
+
+MAPVK_VK_TO_VSC = 0
+
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_ELEVATION_CLASS = 20  # TokenElevation
 
 SW_RESTORE = 9
 
@@ -123,6 +155,37 @@ user32.GetForegroundWindow.restype = wintypes.HWND
 user32.BringWindowToTop.argtypes = (wintypes.HWND,)
 user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
 
+user32.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
+user32.MapVirtualKeyW.restype = wintypes.UINT
+user32.VkKeyScanExW.argtypes = (wintypes.WCHAR, wintypes.HKL)
+user32.VkKeyScanExW.restype = ctypes.c_short
+user32.GetKeyboardLayout.argtypes = (wintypes.DWORD,)
+user32.GetKeyboardLayout.restype = wintypes.HKL
+user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+user32.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
+user32.OpenClipboard.argtypes = (wintypes.HWND,)
+user32.GetClipboardData.argtypes = (wintypes.UINT,)
+user32.GetClipboardData.restype = wintypes.HANDLE
+user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
+user32.SetClipboardData.restype = wintypes.HANDLE
+user32.IsClipboardFormatAvailable.argtypes = (wintypes.UINT,)
+kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+kernel32.GlobalAlloc.argtypes = (wintypes.UINT, ctypes.c_size_t)
+kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalUnlock.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalFree.argtypes = (wintypes.HGLOBAL,)
+kernel32.GlobalFree.restype = wintypes.HGLOBAL
+kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD,
+                                      ctypes.POINTER(wintypes.HANDLE))
+advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                         wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+
 _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumWindows.argtypes = (_WNDENUMPROC, wintypes.LPARAM)
 
@@ -173,24 +236,109 @@ def find_window(title: str, exact: bool = False) -> Window:
 
 def activate_window(hwnd: int, timeout: float = 2.0) -> None:
     """Restaure la fenêtre si besoin et la met au premier plan."""
+    check_not_elevated(hwnd)
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
+    if _foreground() == hwnd:
+        return
 
-    # Windows interdit souvent SetForegroundWindow à un processus qui n'a pas
-    # le focus ; un appui simulé sur Alt lève cette restriction.
+    # 1er essai : Windows interdit souvent SetForegroundWindow à un processus
+    # qui n'a pas le focus ; un appui simulé sur Alt lève cette restriction.
     _send_key_event(VK_MENU, up=False)
     _send_key_event(VK_MENU, up=True)
     user32.BringWindowToTop(hwnd)
     user32.SetForegroundWindow(hwnd)
+    if _wait_foreground(hwnd, timeout / 2):
+        return
 
+    # 2e essai : s'attacher à la file d'entrée de la fenêtre active.
+    fg_thread = user32.GetWindowThreadProcessId(_foreground(), None)
+    me = kernel32.GetCurrentThreadId()
+    attached = fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True)
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(me, fg_thread, False)
+    if _wait_foreground(hwnd, timeout / 2):
+        return
+    raise RuntimeError("Impossible de mettre la fenêtre au premier plan.")
+
+
+def _foreground() -> int:
+    return user32.GetForegroundWindow() or 0
+
+
+def _wait_foreground(hwnd: int, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
-    while user32.GetForegroundWindow() != hwnd:
+    while _foreground() != hwnd:
         if time.monotonic() > deadline:
-            raise RuntimeError(
-                "Impossible de mettre la fenêtre au premier plan "
-                "(est-elle lancée en administrateur ?)"
-            )
+            return False
         time.sleep(0.05)
+    return True
+
+
+# --------------------------------------------------------------------------
+# Droits administrateur (UIPI)
+# --------------------------------------------------------------------------
+def is_current_process_elevated() -> bool:
+    try:
+        return bool(shell32.IsUserAnAdmin())
+    except AttributeError:
+        return False
+
+
+ERROR_ACCESS_DENIED = 5
+
+
+def is_window_elevated(hwnd: int) -> bool | None:
+    """True si le processus de la fenêtre tourne en administrateur.
+
+    Un processus non-administrateur n'a pas le droit de lire le jeton d'un
+    processus élevé : un « accès refusé » est donc lui aussi interprété comme
+    « élevé ». Renvoie None si on ne peut pas conclure.
+    """
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not hproc:
+        return True if ctypes.get_last_error() == ERROR_ACCESS_DENIED else None
+    try:
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(hproc, TOKEN_QUERY, ctypes.byref(token)):
+            return True if ctypes.get_last_error() == ERROR_ACCESS_DENIED else None
+        try:
+            elevated = wintypes.DWORD()
+            size = wintypes.DWORD()
+            if not advapi32.GetTokenInformation(token, TOKEN_ELEVATION_CLASS,
+                                                ctypes.byref(elevated),
+                                                ctypes.sizeof(elevated), ctypes.byref(size)):
+                return None
+            return bool(elevated.value)
+        finally:
+            kernel32.CloseHandle(token)
+    finally:
+        kernel32.CloseHandle(hproc)
+
+
+def check_not_elevated(hwnd: int) -> None:
+    """Lève PermissionError si la cible est en administrateur et pas nous.
+
+    Dans ce cas Windows (UIPI) ignore silencieusement les clics et frappes
+    simulés : mieux vaut une erreur claire qu'une saisie qui ne fait rien.
+    Désactivable avec la variable d'environnement CLICPY_SKIP_ADMIN_CHECK=1.
+    """
+    if os.environ.get("CLICPY_SKIP_ADMIN_CHECK") == "1":
+        return
+    if is_current_process_elevated():
+        return
+    if is_window_elevated(hwnd):
+        raise PermissionError(
+            "La fenêtre cible est lancée en administrateur : Windows bloque "
+            "les clics et frappes simulés. Relancez ClicPy en administrateur "
+            "(clic droit sur l'invite de commandes > Exécuter en tant qu'administrateur)."
+        )
 
 
 def get_foreground_window() -> Window | None:
@@ -228,7 +376,9 @@ def _send_key_event(vk: int, up: bool) -> None:
     flags = KEYEVENTF_KEYUP if up else 0
     if vk in _EXTENDED_KEYS:
         flags |= KEYEVENTF_EXTENDEDKEY
-    _send(INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(wVk=vk, dwFlags=flags)))
+    # Le code de scan est lu par certaines applis (jeux, RDP, Citrix...).
+    scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xFF
+    _send(INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags)))
 
 
 # --------------------------------------------------------------------------
@@ -285,24 +435,135 @@ def hotkey(*vks: int) -> None:
         _send_key_event(vk, up=True)
 
 
+def _type_unicode_char(ch: str) -> None:
+    # Un caractère hors BMP (emoji...) = 2 unités UTF-16
+    data = ch.encode("utf-16-le")
+    for i in range(0, len(data), 2):
+        unit = int.from_bytes(data[i:i + 2], "little")
+        _send(
+            INPUT(type=INPUT_KEYBOARD,
+                  ki=KEYBDINPUT(wScan=unit, dwFlags=KEYEVENTF_UNICODE)),
+            INPUT(type=INPUT_KEYBOARD,
+                  ki=KEYBDINPUT(wScan=unit, dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)),
+        )
+
+
 def type_unicode(text: str, interval: float = 0.0) -> None:
-    """Tape du texte caractère par caractère (Unicode, accents compris)."""
+    """Tape du texte en Unicode (méthode par défaut).
+
+    Indépendant de la disposition du clavier, accepte tous les caractères.
+    """
     for ch in text:
         if ch == "\n":
             press_key(VK_RETURN)
         elif ch == "\t":
             press_key(VK_TAB)
         else:
-            # Un caractère hors BMP (emoji...) = 2 unités UTF-16
-            data = ch.encode("utf-16-le")
-            for i in range(0, len(data), 2):
-                unit = int.from_bytes(data[i:i + 2], "little")
-                _send(
-                    INPUT(type=INPUT_KEYBOARD,
-                          ki=KEYBDINPUT(wScan=unit, dwFlags=KEYEVENTF_UNICODE)),
-                    INPUT(type=INPUT_KEYBOARD,
-                          ki=KEYBDINPUT(wScan=unit,
-                                        dwFlags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)),
-                )
+            _type_unicode_char(ch)
         if interval:
             time.sleep(interval)
+
+
+def _target_keyboard_layout() -> int:
+    """Disposition clavier de la fenêtre active (AZERTY, QWERTY...)."""
+    thread = user32.GetWindowThreadProcessId(_foreground(), None)
+    return user32.GetKeyboardLayout(thread)
+
+
+def type_keys(text: str, interval: float = 0.0) -> None:
+    """Tape du texte en simulant les vraies touches du clavier.
+
+    Pour les applis qui ignorent la saisie Unicode (Java, anciens logiciels,
+    Citrix, bureau à distance...). Utilise la disposition clavier de la fenêtre
+    active (Maj, Ctrl, AltGr gérés). Un caractère qui n'existe pas sur le
+    clavier (ex. « ê » en AZERTY, qui demande une touche morte) est envoyé en
+    Unicode.
+    """
+    hkl = _target_keyboard_layout()
+    for ch in text:
+        if ch == "\n":
+            press_key(VK_RETURN)
+        elif ch == "\t":
+            press_key(VK_TAB)
+        else:
+            res = user32.VkKeyScanExW(ch, hkl) if len(ch.encode("utf-16-le")) == 2 else -1
+            if res == -1 or (res & 0xFF) == 0xFF:
+                _type_unicode_char(ch)
+            else:
+                vk, shift = res & 0xFF, (res >> 8) & 0xFF
+                mods = []
+                if shift & 1:
+                    mods.append(VK_SHIFT)
+                if shift & 2:
+                    mods.append(VK_CONTROL)
+                if shift & 4:
+                    mods.append(VK_MENU)  # Ctrl+Alt = AltGr
+                hotkey(*mods, vk)
+        if interval:
+            time.sleep(interval)
+
+
+# --------------------------------------------------------------------------
+# Presse-papiers
+# --------------------------------------------------------------------------
+class _Clipboard:
+    def __init__(self, timeout: float = 2.0):
+        self.timeout = timeout
+
+    def __enter__(self):
+        # Le presse-papiers peut être verrouillé un instant par une autre appli
+        deadline = time.monotonic() + self.timeout
+        while not user32.OpenClipboard(None):
+            if time.monotonic() > deadline:
+                raise ctypes.WinError(ctypes.get_last_error())
+            time.sleep(0.02)
+        return self
+
+    def __exit__(self, *exc):
+        user32.CloseClipboard()
+
+
+def get_clipboard_text() -> str | None:
+    with _Clipboard():
+        if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
+            return None
+        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        if not handle:
+            return None
+        ptr = kernel32.GlobalLock(handle)
+        if not ptr:
+            return None
+        try:
+            return ctypes.wstring_at(ptr)
+        finally:
+            kernel32.GlobalUnlock(handle)
+
+
+def set_clipboard_text(text: str) -> None:
+    data = (text + "\0").encode("utf-16-le")
+    with _Clipboard():
+        user32.EmptyClipboard()
+        handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        ptr = kernel32.GlobalLock(handle)
+        ctypes.memmove(ptr, data, len(data))
+        kernel32.GlobalUnlock(handle)
+        if not user32.SetClipboardData(CF_UNICODETEXT, handle):
+            kernel32.GlobalFree(handle)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
+def paste_text(text: str, restore: bool = True, settle: float = 0.15) -> None:
+    """Colle ``text`` via le presse-papiers (Ctrl+V).
+
+    Le plus rapide pour les longs textes, et fonctionne dans les applis qui
+    refusent la frappe simulée. Le contenu texte précédent du presse-papiers
+    est restauré ensuite si ``restore`` est vrai.
+    """
+    previous = get_clipboard_text() if restore else None
+    set_clipboard_text(text)
+    hotkey(VK_CONTROL, ord("V"))
+    time.sleep(settle)  # laisser l'appli lire le presse-papiers
+    if restore and previous is not None:
+        set_clipboard_text(previous)

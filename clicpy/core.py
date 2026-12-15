@@ -7,6 +7,7 @@ import time
 from . import winapi as w
 
 CLEAR_MODES = ("ctrl-a", "home-end", "backspace", "none")
+TYPE_METHODS = ("unicode", "keys", "paste")
 
 
 def click(window: str | int | None, x: int, y: int, *, relative: bool = True,
@@ -51,26 +52,44 @@ def clear_field(mode: str = "ctrl-a", backspaces: int = 50) -> None:
         raise ValueError(f"Mode d'effacement inconnu : {mode!r} (choix : {CLEAR_MODES})")
 
 
-def write(text: str, interval: float = 0.0) -> None:
-    """Tape ``text`` dans le contrôle qui a le focus."""
-    w.type_unicode(text, interval=interval)
+def write(text: str, interval: float = 0.0, method: str = "unicode") -> None:
+    """Écrit ``text`` dans le contrôle qui a le focus.
+
+    - ``unicode`` : frappe Unicode, tous caractères, indépendante du clavier (défaut)
+    - ``keys``    : vraies touches selon la disposition clavier (Java, Citrix, RDP...)
+    - ``paste``   : collage via le presse-papiers (rapide, textes longs)
+    """
+    if method == "unicode":
+        w.type_unicode(text, interval=interval)
+    elif method == "keys":
+        w.type_keys(text, interval=interval)
+    elif method == "paste":
+        w.paste_text(text)
+    else:
+        raise ValueError(f"Méthode de saisie inconnue : {method!r} (choix : {TYPE_METHODS})")
 
 
 def fill_field(window: str | int | None, x: int, y: int, value: str, *,
                relative: bool = True, clear: str = "ctrl-a",
                enter: bool = False, tab: bool = False,
-               delay: float = 0.1, interval: float = 0.0) -> None:
+               delay: float = 0.1, interval: float = 0.0,
+               method: str = "unicode") -> None:
     """Enchaîne : clic sur le champ -> effacement -> saisie de ``value``.
 
     ``enter`` / ``tab`` : appuie sur Entrée / Tab après la saisie.
     ``delay`` : pause (s) entre chaque étape, pour laisser l'application réagir.
     ``interval`` : pause (s) entre chaque caractère tapé.
+    ``method`` : ``unicode``, ``keys`` ou ``paste`` (voir :func:`write`).
     """
+    if method not in TYPE_METHODS:
+        raise ValueError(f"Méthode de saisie inconnue : {method!r} (choix : {TYPE_METHODS})")
+    if clear not in CLEAR_MODES:
+        raise ValueError(f"Mode d'effacement inconnu : {clear!r} (choix : {CLEAR_MODES})")
     click(window, x, y, relative=relative)
     time.sleep(delay)
     clear_field(clear)
     time.sleep(delay)
-    write(value, interval=interval)
+    write(value, interval=interval, method=method)
     if enter:
         time.sleep(delay)
         w.press_key(w.VK_RETURN)

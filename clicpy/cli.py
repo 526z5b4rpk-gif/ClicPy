@@ -48,7 +48,7 @@ def _cmd_write(args) -> int:
         args.window, args.x, args.y, value,
         relative=not args.screen, clear=args.clear,
         enter=args.enter, tab=args.tab,
-        delay=args.delay, interval=args.interval,
+        delay=args.delay, interval=args.interval, method=args.method,
     )
     return 0
 
@@ -56,7 +56,8 @@ def _cmd_write(args) -> int:
 def _cmd_run(args) -> int:
     """Exécute un scénario JSON (plusieurs champs à remplir)."""
     from .core import fill_field
-    with open(args.file, encoding="utf-8") as fh:
+    # utf-8-sig : accepte les fichiers enregistrés avec BOM (Bloc-notes)
+    with open(args.file, encoding="utf-8-sig") as fh:
         scenario = json.load(fh)
     default_window = scenario.get("window")
     defaults = scenario.get("defaults", {})
@@ -70,8 +71,27 @@ def _cmd_run(args) -> int:
     return 0
 
 
+def _cmd_info(args) -> int:
+    """Diagnostic de compatibilité."""
+    import platform
+    import struct
+    from . import __version__
+    from . import winapi as w
+    print(f"ClicPy        : {__version__}")
+    print(f"Windows       : {platform.platform()} ({platform.win32_ver()[1]})")
+    print(f"Python        : {platform.python_version()} {struct.calcsize('P') * 8} bits")
+    print(f"Administrateur: {'oui' if w.is_current_process_elevated() else 'non'}")
+    try:
+        dpi = w.user32.GetDpiForSystem()
+        print(f"Échelle écran : {dpi * 100 // 96} % ({dpi} dpi)")
+    except AttributeError:
+        pass
+    print(f"Écran         : {w.user32.GetSystemMetrics(0)} x {w.user32.GetSystemMetrics(1)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    from .core import CLEAR_MODES
+    from .core import CLEAR_MODES, TYPE_METHODS
 
     p = argparse.ArgumentParser(
         prog="clicpy",
@@ -82,6 +102,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("list", help="lister les fenêtres ouvertes")
     s.add_argument("filter", nargs="?", help="ne garder que les titres contenant ce texte")
     s.set_defaults(func=_cmd_list)
+
+    s = sub.add_parser("info", help="diagnostic (version de Windows, Python, droits, DPI)")
+    s.set_defaults(func=_cmd_info)
 
     s = sub.add_parser("position", help="afficher la position de la souris en continu")
     s.set_defaults(func=_cmd_position)
@@ -95,6 +118,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="x/y sont des coordonnées écran (sinon relatives à la fenêtre)")
     s.add_argument("--clear", choices=CLEAR_MODES, default="ctrl-a",
                    help="méthode d'effacement du champ (défaut : ctrl-a)")
+    s.add_argument("--method", choices=TYPE_METHODS, default="unicode",
+                   help="méthode de saisie : unicode (défaut), keys (vraies touches, "
+                        "pour Java/Citrix/RDP), paste (presse-papiers)")
     s.add_argument("--enter", action="store_true", help="appuyer sur Entrée après la saisie")
     s.add_argument("--tab", action="store_true", help="appuyer sur Tab après la saisie")
     s.add_argument("--delay", type=float, default=0.1,
@@ -111,7 +137,21 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _safe_console() -> None:
+    # Évite un plantage si un titre de fenêtre contient un caractère que la
+    # console (cp850/cp1252) ou un fichier de redirection ne sait pas afficher.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except AttributeError:
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _safe_console()
+    if sys.platform != "win32":
+        print("Erreur : ClicPy ne fonctionne que sous Windows.", file=sys.stderr)
+        return 1
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

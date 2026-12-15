@@ -1,0 +1,29 @@
+name: Tests Windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, python: "3.8",  arch: x64 }
+          - { os: windows-2022, python: "3.13", arch: x64 }
+          - { os: windows-2025, python: "3.13", arch: x64 }
+          - { os: windows-2025, python: "3.12", arch: x86 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.arch }}
+      - name: Diagnostic
+        run: python -m clicpy info
+      - name: Tests
+        run: python -m unittest discover -s tests -v
