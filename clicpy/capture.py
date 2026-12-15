@@ -49,24 +49,33 @@ def capture_points(count: int | None = None, on_capture=None,
     points: list[Point] = []
     ctrl_was_down = False
     combo = False
+
+    def record():
+        point = point_under_cursor()
+        if point is not None:
+            points.append(point)
+            if on_capture:
+                on_capture(len(points), point)
+
     # Attendre que les touches soient relâchées (ex. Entrée de la commande)
     while w.is_key_down(w.VK_CONTROL) or w.is_key_down(w.VK_RETURN):
         time.sleep(poll)
+    w.key_state(w.VK_ESCAPE)   # remet à zéro les indicateurs « appuyée depuis »
+    w.key_state(w.VK_CONTROL)
     while count is None or len(points) < count:
-        if w.is_key_down(w.VK_ESCAPE):
+        esc_down, esc_tapped = w.key_state(w.VK_ESCAPE)
+        if esc_down or esc_tapped:
             break
-        ctrl = w.is_key_down(w.VK_CONTROL)
+        ctrl, ctrl_tapped = w.key_state(w.VK_CONTROL)
         if ctrl:
             if _other_key_down():
                 combo = True
         elif ctrl_was_down:
             if not combo:
-                point = point_under_cursor()
-                if point is not None:
-                    points.append(point)
-                    if on_capture:
-                        on_capture(len(points), point)
+                record()
             combo = False
+        elif ctrl_tapped:
+            record()  # appui et relâchement entre deux lectures
         ctrl_was_down = ctrl
         time.sleep(poll)
     return points

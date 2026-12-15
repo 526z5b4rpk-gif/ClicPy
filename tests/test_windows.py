@@ -116,17 +116,24 @@ class TestFenetres(unittest.TestCase):
         sx, sy = w.client_to_screen(win.hwnd, 60, 35)
         w.move_mouse(sx, sy)
         result = []
-        t = threading.Thread(target=lambda: result.extend(capture_points()))
+        t = threading.Thread(target=lambda: result.extend(capture_points()), daemon=True)
         t.start()
         time.sleep(0.3)
-        w.hotkey(w.VK_CONTROL, ord("C"))   # raccourci : pas de relevé
+        def hold(*vks):  # appui « humain » d'environ 100 ms
+            for vk in vks:
+                w._send_key_event(vk, up=False)
+                time.sleep(0.1)
+            for vk in reversed(vks):
+                w._send_key_event(vk, up=True)
+            time.sleep(0.2)
+        hold(w.VK_CONTROL, ord("C"))       # raccourci : pas de relevé
+        hold(w.VK_CONTROL)                 # Ctrl seul : relevé
+        w.press_key(w.VK_CONTROL)          # appui très bref : relevé aussi
         time.sleep(0.2)
-        w.press_key(w.VK_CONTROL)          # Ctrl seul : relevé
-        time.sleep(0.2)
-        w.press_key(w.VK_ESCAPE)           # fin
+        w.press_key(w.VK_ESCAPE)           # fin (appui très bref)
         t.join(timeout=5)
         self.assertFalse(t.is_alive())
-        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result), 2)
         self.assertEqual(result[0].window, title)
         self.assertEqual((result[0].x, result[0].y), (60, 35))
 

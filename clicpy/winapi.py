@@ -355,6 +355,16 @@ def is_key_down(vk: int) -> bool:
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
+def key_state(vk: int) -> tuple[bool, bool]:
+    """(enfoncée maintenant, appuyée depuis la dernière lecture).
+
+    Le second indicateur rattrape les appuis très brefs survenus entre deux
+    lectures (frappes simulées, appuis rapides).
+    """
+    state = user32.GetAsyncKeyState(vk)
+    return bool(state & 0x8000), bool(state & 1)
+
+
 def window_info(hwnd: int) -> Window:
     return Window(int(hwnd), get_window_title(hwnd), window_pid(hwnd))
 
