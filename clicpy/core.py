@@ -19,13 +19,31 @@ def click(window: str | int | None, x: int, y: int, *, relative: bool = True,
     (ce qui reste valable si la fenêtre est déplacée) ; sinon coordonnées écran.
     """
     hwnd = _resolve(window)
+    activation_error = None
     if hwnd is not None:
-        w.activate_window(hwnd)
+        try:
+            w.activate_window(hwnd)
+        except w.ForegroundError as exc:
+            activation_error = exc
         if relative:
             x, y = w.client_to_screen(hwnd, x, y)
     elif relative:
         raise ValueError("Des coordonnées relatives nécessitent une fenêtre")
+
+    if activation_error is not None:
+        # Dernier recours : Windows accepte toujours qu'un clic de souris
+        # active une fenêtre. On ne clique que si le point visé est bien sur
+        # la fenêtre cible (et pas sur une autre fenêtre posée par-dessus).
+        under = w.window_at(x, y)
+        if not w.same_window_family(under, hwnd):
+            raise w.ForegroundError(
+                f"{activation_error}\n  Le point ({x}, {y}) est recouvert par une "
+                "autre fenêtre : affichez la fenêtre cible au premier plan "
+                "puis réessayez."
+            )
     w.mouse_click(x, y, button=button, clicks=clicks)
+    if activation_error is not None and not w._wait_foreground(hwnd, 1.0):
+        raise activation_error
 
 
 def clear_field(mode: str = "ctrl-a", backspaces: int = 50) -> None:

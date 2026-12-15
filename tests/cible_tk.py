@@ -1,6 +1,6 @@
 """Fenêtre cible pour les tests : un champ texte pré-rempli.
 
-Usage : python cible_tk.py <titre> <fichier_sortie>
+Usage : python cible_tk.py <titre> <fichier_sortie> [dialogue]
 Quand on appuie sur Entrée dans le champ, son contenu est écrit (UTF-8) dans
 le fichier de sortie et la fenêtre se ferme.
 """
@@ -30,5 +30,16 @@ def done(_event=None):
 
 
 entry.bind("<Return>", done)
+
+if len(sys.argv) > 3 and sys.argv[3] == "dialogue":
+    # Boîte de dialogue modale : c'est elle qui prendra le premier plan
+    def open_dialog():
+        dlg = tk.Toplevel(root)
+        dlg.title(title + " - Dialogue")
+        dlg.geometry("250x80+260+240")
+        dlg.transient(root)
+        dlg.grab_set()
+        dlg.focus_force()
+    root.after(300, open_dialog)
 root.after(20000, root.destroy)  # garde-fou
 root.mainloop()

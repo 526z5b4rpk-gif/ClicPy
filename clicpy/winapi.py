@@ -21,6 +21,10 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+try:
+    dwmapi = ctypes.WinDLL("dwmapi")
+except OSError:  # très anciens Windows
+    dwmapi = None
 
 # --------------------------------------------------------------------------
 # DPI : travailler en pixels physiques, sinon les coordonnées sont fausses
@@ -186,6 +190,25 @@ advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD,
 advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
                                          wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
 
+user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+user32.GetAncestor.restype = wintypes.HWND
+user32.SwitchToThisWindow.argtypes = (wintypes.HWND, wintypes.BOOL)
+user32.SwitchToThisWindow.restype = None
+user32.IsWindow.argtypes = (wintypes.HWND,)
+kernel32.GetConsoleWindow.restype = wintypes.HWND
+kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD,
+                                                wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+if dwmapi is not None:
+    dwmapi.DwmGetWindowAttribute.argtypes = (wintypes.HWND, wintypes.DWORD,
+                                             ctypes.c_void_p, wintypes.DWORD)
+    dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+
+GA_ROOT = 2
+GA_ROOTOWNER = 3
+DWMWA_CLOAKED = 14
+
 _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.EnumWindows.argtypes = (_WNDENUMPROC, wintypes.LPARAM)
 
@@ -193,13 +216,22 @@ user32.EnumWindows.argtypes = (_WNDENUMPROC, wintypes.LPARAM)
 # --------------------------------------------------------------------------
 # Fenêtres
 # --------------------------------------------------------------------------
+class ForegroundError(RuntimeError):
+    """La fenêtre n'a pas pu être mise au premier plan."""
+
+
 @dataclass
 class Window:
     hwnd: int
     title: str
+    pid: int = 0
+
+    @property
+    def process(self) -> str:
+        return process_name(self.pid)
 
     def __str__(self) -> str:
-        return f"[{self.hwnd:#010x}] {self.title}"
+        return f"[{self.hwnd:#010x}] ({self.process}) {self.title}"
 
 
 def get_window_title(hwnd: int) -> str:
@@ -209,38 +241,131 @@ def get_window_title(hwnd: int) -> str:
     return buf.value
 
 
-def list_windows() -> list[Window]:
-    """Liste les fenêtres visibles ayant un titre."""
+def window_pid(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def process_name(pid: int) -> str:
+    hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not hproc:
+        return "?"
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
+            return buf.value.rsplit("\\", 1)[-1]
+        return "?"
+    finally:
+        kernel32.CloseHandle(hproc)
+
+
+def is_cloaked(hwnd: int) -> bool:
+    """Fenêtre « visible » mais masquée par Windows 10/11 (appli suspendue,
+    autre bureau virtuel...) : impossible de la mettre au premier plan."""
+    if dwmapi is None:
+        return False
+    val = wintypes.DWORD()
+    try:
+        hr = dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(val),
+                                          ctypes.sizeof(val))
+    except AttributeError:
+        return False
+    return hr == 0 and val.value != 0
+
+
+def list_windows(include_hidden: bool = False) -> list[Window]:
+    """Liste les fenêtres visibles ayant un titre (dans l'ordre d'empilement)."""
     windows: list[Window] = []
 
     def _callback(hwnd, _lparam):
-        if user32.IsWindowVisible(hwnd):
+        if user32.IsWindowVisible(hwnd) and (include_hidden or not is_cloaked(hwnd)):
             title = get_window_title(hwnd)
             if title:
-                windows.append(Window(int(hwnd), title))
+                windows.append(Window(int(hwnd), title, window_pid(hwnd)))
         return True
 
     user32.EnumWindows(_WNDENUMPROC(_callback), 0)
     return windows
 
 
+def _own_console_windows() -> set[int]:
+    """Fenêtre de l'invite de commandes qui lance ClicPy : son titre contient
+    la ligne de commande, donc le titre recherché. Il ne faut pas la viser."""
+    own = set()
+    console = kernel32.GetConsoleWindow()
+    if console:
+        own.add(int(console))
+    return own
+
+
 def find_window(title: str, exact: bool = False) -> Window:
-    """Trouve une fenêtre par son titre (sous-chaîne, insensible à la casse)."""
+    """Trouve une fenêtre par son titre (insensible à la casse).
+
+    Priorité au titre exact, puis au titre qui contient ``title``. La fenêtre
+    de la console qui exécute ClicPy est ignorée.
+    """
     wanted = title.casefold()
-    for win in list_windows():
-        current = win.title.casefold()
-        if (current == wanted) if exact else (wanted in current):
+    own = _own_console_windows()
+    candidates = [win for win in list_windows() if win.hwnd not in own]
+
+    for win in candidates:
+        if win.title.casefold() == wanted:
             return win
-    raise LookupError(f"Aucune fenêtre trouvée pour le titre {title!r}")
+    if not exact:
+        partial = [win for win in candidates if wanted in win.title.casefold()]
+        # Écarte les consoles dont le titre est la commande ClicPy elle-même
+        if "clicpy" not in wanted:
+            partial = [win for win in partial if "clicpy" not in win.title.casefold()]
+        if partial:
+            return partial[0]
+
+    hidden = [win for win in list_windows(include_hidden=True)
+              if is_cloaked(win.hwnd) and wanted in win.title.casefold()]
+    if hidden:
+        raise LookupError(
+            f"La fenêtre {hidden[0].title!r} existe mais Windows la masque "
+            "(application en veille ou sur un autre bureau virtuel). "
+            "Affichez-la à l'écran puis réessayez."
+        )
+    raise LookupError(f"Aucune fenêtre trouvée pour le titre {title!r} "
+                      "(voir : python -m clicpy list)")
 
 
-def activate_window(hwnd: int, timeout: float = 2.0) -> None:
+def same_window_family(a: int, b: int) -> bool:
+    """Vrai si a et b sont la même fenêtre, ou si l'une appartient à l'autre
+    (boîte de dialogue, fenêtre propriétaire cachée Java/Delphi...)."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    return user32.GetAncestor(a, GA_ROOTOWNER) == user32.GetAncestor(b, GA_ROOTOWNER)
+
+
+def is_target_foreground(hwnd: int) -> bool:
+    """Vrai si la fenêtre active est la cible ou l'une de ses fenêtres liées."""
+    return same_window_family(_foreground(), hwnd)
+
+
+def window_at(x: int, y: int) -> int:
+    """Fenêtre principale située sous le point écran (x, y)."""
+    child = user32.WindowFromPoint(wintypes.POINT(x, y))
+    if not child:
+        return 0
+    return user32.GetAncestor(child, GA_ROOT) or 0
+
+
+def activate_window(hwnd: int, timeout: float = 3.0) -> None:
     """Restaure la fenêtre si besoin et la met au premier plan."""
+    if not user32.IsWindow(hwnd):
+        raise LookupError("La fenêtre n'existe plus (fermée entre-temps ?)")
     check_not_elevated(hwnd)
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
-    if _foreground() == hwnd:
+    if is_target_foreground(hwnd):
         return
+    step = timeout / 3
 
     # 1er essai : Windows interdit souvent SetForegroundWindow à un processus
     # qui n'a pas le focus ; un appui simulé sur Alt lève cette restriction.
@@ -248,7 +373,7 @@ def activate_window(hwnd: int, timeout: float = 2.0) -> None:
     _send_key_event(VK_MENU, up=True)
     user32.BringWindowToTop(hwnd)
     user32.SetForegroundWindow(hwnd)
-    if _wait_foreground(hwnd, timeout / 2):
+    if _wait_foreground(hwnd, step):
         return
 
     # 2e essai : s'attacher à la file d'entrée de la fenêtre active.
@@ -261,9 +386,21 @@ def activate_window(hwnd: int, timeout: float = 2.0) -> None:
     finally:
         if attached:
             user32.AttachThreadInput(me, fg_thread, False)
-    if _wait_foreground(hwnd, timeout / 2):
+    if _wait_foreground(hwnd, step):
         return
-    raise RuntimeError("Impossible de mettre la fenêtre au premier plan.")
+
+    # 3e essai : la fonction utilisée par Alt+Tab.
+    user32.SwitchToThisWindow(hwnd, True)
+    if _wait_foreground(hwnd, step):
+        return
+
+    fg = _foreground()
+    raise ForegroundError(
+        "Impossible de mettre la fenêtre au premier plan.\n"
+        f"  Fenêtre visée : {Window(hwnd, get_window_title(hwnd), window_pid(hwnd))}\n"
+        f"  Fenêtre active : "
+        f"{Window(fg, get_window_title(fg), window_pid(fg)) if fg else 'aucune'}"
+    )
 
 
 def _foreground() -> int:
@@ -272,7 +409,7 @@ def _foreground() -> int:
 
 def _wait_foreground(hwnd: int, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
-    while _foreground() != hwnd:
+    while not is_target_foreground(hwnd):
         if time.monotonic() > deadline:
             return False
         time.sleep(0.05)
@@ -299,9 +436,7 @@ def is_window_elevated(hwnd: int) -> bool | None:
     processus élevé : un « accès refusé » est donc lui aussi interprété comme
     « élevé ». Renvoie None si on ne peut pas conclure.
     """
-    pid = wintypes.DWORD()
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, window_pid(hwnd))
     if not hproc:
         return True if ctypes.get_last_error() == ERROR_ACCESS_DENIED else None
     try:
@@ -345,7 +480,7 @@ def get_foreground_window() -> Window | None:
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
-    return Window(int(hwnd), get_window_title(hwnd))
+    return Window(int(hwnd), get_window_title(hwnd), window_pid(hwnd))
 
 
 def client_to_screen(hwnd: int, x: int, y: int) -> tuple[int, int]:

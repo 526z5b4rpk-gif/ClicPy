@@ -10,9 +10,10 @@ import time
 
 def _cmd_list(args) -> int:
     from . import winapi as w
-    for win in w.list_windows():
+    for win in w.list_windows(include_hidden=args.all):
         if not args.filter or args.filter.casefold() in win.title.casefold():
-            print(win)
+            hidden = "  [masquée]" if args.all and w.is_cloaked(win.hwnd) else ""
+            print(f"{win}{hidden}")
     return 0
 
 
@@ -101,6 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("list", help="lister les fenêtres ouvertes")
     s.add_argument("filter", nargs="?", help="ne garder que les titres contenant ce texte")
+    s.add_argument("--all", action="store_true",
+                   help="inclure les fenêtres masquées par Windows (applis en veille...)")
     s.set_defaults(func=_cmd_list)
 
     s = sub.add_parser("info", help="diagnostic (version de Windows, Python, droits, DPI)")

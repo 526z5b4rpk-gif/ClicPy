@@ -49,6 +49,70 @@ class TestStructures(unittest.TestCase):
             clicpy.fill_field(None, 0, 0, "x", relative=False, method="bidon")
 
 
+def _start_target(title, out, *extra):
+    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cible_tk.py"),
+                             title, out, *extra])
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            win = clicpy.find_window(title, exact=True)
+            time.sleep(0.5)
+            return proc, win
+        except LookupError:
+            if time.monotonic() > deadline:
+                proc.kill()
+                raise AssertionError("La fenêtre de test n'est pas apparue")
+            time.sleep(0.2)
+
+
+@unittest.skipUnless(WINDOWS, "Windows uniquement")
+class TestFenetres(unittest.TestCase):
+    def setUp(self):
+        self.procs = []
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        for proc in self.procs:
+            if proc.poll() is None:
+                proc.kill()
+
+    def _target(self, title, *extra):
+        proc, win = _start_target(title, os.path.join(self.tmp, f"{len(self.procs)}.txt"), *extra)
+        self.procs.append(proc)
+        return win
+
+    def test_ignore_console_clicpy(self):
+        # Leurre : titre d'une console qui exécute la commande ClicPy
+        tag = f"Cible{os.getpid()}"
+        leurre = self._target(f"python -m clicpy write -w {tag} -x 1 -y 1")
+        vraie = self._target(f"{tag} - Application")
+        self.assertNotEqual(leurre.hwnd, vraie.hwnd)
+        self.assertEqual(clicpy.find_window(tag).hwnd, vraie.hwnd)
+
+    def test_titre_exact_prioritaire(self):
+        tag = f"Exact{os.getpid()}"
+        self._target(f"{tag} (copie)")
+        exacte = self._target(tag)
+        self.assertEqual(clicpy.find_window(tag).hwnd, exacte.hwnd)
+
+    def test_activation_avec_dialogue_modal(self):
+        title = f"Modal {os.getpid()}"
+        win = self._target(title, "dialogue")
+        time.sleep(1.0)  # laisser la boîte de dialogue s'ouvrir
+        # Une autre fenêtre passe au premier plan...
+        autre = self._target(f"Autre {os.getpid()}")
+        w.activate_window(autre.hwnd)
+        # ...puis on réactive l'appli : c'est sa boîte de dialogue qui prend
+        # le premier plan, ce qui doit être accepté.
+        w.activate_window(win.hwnd)
+        self.assertTrue(w.is_target_foreground(win.hwnd))
+
+    def test_fenetres_masquees(self):
+        visibles = {x.hwnd for x in w.list_windows()}
+        toutes = {x.hwnd for x in w.list_windows(include_hidden=True)}
+        self.assertTrue(visibles <= toutes)
+
+
 @unittest.skipUnless(WINDOWS, "Windows uniquement")
 class TestSaisieReelle(unittest.TestCase):
     """Remplit un vrai champ Tkinter et vérifie son contenu."""
