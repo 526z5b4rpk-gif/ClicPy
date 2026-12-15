@@ -1,0 +1,16 @@
+"""ClicPy : écrire dans une fenêtre Windows en simulant souris et clavier.
+
+Exemple ::
+
+    import clicpy
+    clicpy.fill_field("Bloc-notes", 200, 150, "Bonjour à tous", enter=True)
+"""
+
+from .core import CLEAR_MODES, clear_field, click, fill_field, write
+from .winapi import find_window, list_windows, press_key, hotkey
+
+__all__ = [
+    "CLEAR_MODES", "clear_field", "click", "fill_field", "write",
+    "find_window", "list_windows", "press_key", "hotkey",
+]
+__version__ = "0.1.0"

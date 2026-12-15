@@ -1,0 +1,120 @@
+"""Ligne de commande : python -m clicpy <commande> ..."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+
+
+def _cmd_list(args) -> int:
+    from . import winapi as w
+    for win in w.list_windows():
+        if not args.filter or args.filter.casefold() in win.title.casefold():
+            print(win)
+    return 0
+
+
+def _cmd_position(args) -> int:
+    """Affiche la position de la souris, pour trouver les coordonnées d'un champ."""
+    from . import winapi as w
+    print("Placez la souris sur le champ voulu (Ctrl+C pour arrêter)...")
+    try:
+        while True:
+            x, y = w.get_cursor_pos()
+            fg = w.get_foreground_window()
+            if fg:
+                cx, cy = w.screen_to_client(fg.hwnd, x, y)
+                line = (f"écran=({x}, {y})  relatif=({cx}, {cy})  "
+                        f"fenêtre={fg.title[:50]!r}")
+            else:
+                line = f"écran=({x}, {y})"
+            print("\r" + line.ljust(110), end="", flush=True)
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        print()
+    return 0
+
+
+def _cmd_write(args) -> int:
+    from .core import fill_field
+    value = args.value
+    if value == "-":
+        value = sys.stdin.read().rstrip("\n")
+    if args.wait:
+        time.sleep(args.wait)
+    fill_field(
+        args.window, args.x, args.y, value,
+        relative=not args.screen, clear=args.clear,
+        enter=args.enter, tab=args.tab,
+        delay=args.delay, interval=args.interval,
+    )
+    return 0
+
+
+def _cmd_run(args) -> int:
+    """Exécute un scénario JSON (plusieurs champs à remplir)."""
+    from .core import fill_field
+    with open(args.file, encoding="utf-8") as fh:
+        scenario = json.load(fh)
+    default_window = scenario.get("window")
+    defaults = scenario.get("defaults", {})
+    for i, step in enumerate(scenario["fields"], 1):
+        opts = {**defaults, **step}
+        window = opts.pop("window", default_window)
+        x, y, value = opts.pop("x"), opts.pop("y"), str(opts.pop("value"))
+        name = opts.pop("name", f"champ {i}")
+        print(f"[{i}] {name} <- {value!r}")
+        fill_field(window, x, y, value, **opts)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    from .core import CLEAR_MODES
+
+    p = argparse.ArgumentParser(
+        prog="clicpy",
+        description="Écrire dans une fenêtre Windows en simulant souris et clavier.",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("list", help="lister les fenêtres ouvertes")
+    s.add_argument("filter", nargs="?", help="ne garder que les titres contenant ce texte")
+    s.set_defaults(func=_cmd_list)
+
+    s = sub.add_parser("position", help="afficher la position de la souris en continu")
+    s.set_defaults(func=_cmd_position)
+
+    s = sub.add_parser("write", help="cliquer dans un champ, l'effacer et écrire une valeur")
+    s.add_argument("-w", "--window", help="titre (ou partie du titre) de la fenêtre")
+    s.add_argument("-x", type=int, required=True, help="abscisse du champ")
+    s.add_argument("-y", type=int, required=True, help="ordonnée du champ")
+    s.add_argument("-v", "--value", required=True, help="texte à écrire ('-' = lire stdin)")
+    s.add_argument("--screen", action="store_true",
+                   help="x/y sont des coordonnées écran (sinon relatives à la fenêtre)")
+    s.add_argument("--clear", choices=CLEAR_MODES, default="ctrl-a",
+                   help="méthode d'effacement du champ (défaut : ctrl-a)")
+    s.add_argument("--enter", action="store_true", help="appuyer sur Entrée après la saisie")
+    s.add_argument("--tab", action="store_true", help="appuyer sur Tab après la saisie")
+    s.add_argument("--delay", type=float, default=0.1,
+                   help="pause entre les étapes, en secondes (défaut : 0.1)")
+    s.add_argument("--interval", type=float, default=0.0,
+                   help="pause entre chaque caractère, en secondes (défaut : 0)")
+    s.add_argument("--wait", type=float, default=0.0,
+                   help="attendre N secondes avant de commencer")
+    s.set_defaults(func=_cmd_write)
+
+    s = sub.add_parser("run", help="exécuter un scénario JSON (plusieurs champs)")
+    s.add_argument("file", help="fichier JSON du scénario")
+    s.set_defaults(func=_cmd_run)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except (LookupError, RuntimeError, ValueError, OSError) as exc:
+        print(f"Erreur : {exc}", file=sys.stderr)
+        return 1

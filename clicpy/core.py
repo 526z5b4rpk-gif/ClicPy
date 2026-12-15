@@ -1,0 +1,87 @@
+"""API haut niveau : cliquer dans un champ, l'effacer, écrire une valeur."""
+
+from __future__ import annotations
+
+import time
+
+from . import winapi as w
+
+CLEAR_MODES = ("ctrl-a", "home-end", "backspace", "none")
+
+
+def click(window: str | int | None, x: int, y: int, *, relative: bool = True,
+          button: str = "left", clicks: int = 1) -> None:
+    """Clique en (x, y).
+
+    ``window`` : titre (ou partie du titre) de la fenêtre, son handle, ou None.
+    ``relative`` : si True, (x, y) est relatif à la zone cliente de la fenêtre
+    (ce qui reste valable si la fenêtre est déplacée) ; sinon coordonnées écran.
+    """
+    hwnd = _resolve(window)
+    if hwnd is not None:
+        w.activate_window(hwnd)
+        if relative:
+            x, y = w.client_to_screen(hwnd, x, y)
+    elif relative:
+        raise ValueError("Des coordonnées relatives nécessitent une fenêtre")
+    w.mouse_click(x, y, button=button, clicks=clicks)
+
+
+def clear_field(mode: str = "ctrl-a", backspaces: int = 50) -> None:
+    """Efface le champ qui a le focus.
+
+    - ``ctrl-a``    : Ctrl+A puis Suppr (cas le plus courant)
+    - ``home-end``  : Début, Maj+Fin, Suppr (champs où Ctrl+A sélectionne tout l'écran)
+    - ``backspace`` : Fin puis ``backspaces`` appuis sur Retour arrière
+    - ``none``      : ne rien effacer
+    """
+    if mode == "ctrl-a":
+        w.hotkey(w.VK_CONTROL, ord("A"))
+        w.press_key(w.VK_DELETE)
+    elif mode == "home-end":
+        w.press_key(w.VK_HOME)
+        w.hotkey(w.VK_SHIFT, w.VK_END)
+        w.press_key(w.VK_DELETE)
+    elif mode == "backspace":
+        w.press_key(w.VK_END)
+        w.press_key(w.VK_BACK, times=backspaces)
+    elif mode == "none":
+        return
+    else:
+        raise ValueError(f"Mode d'effacement inconnu : {mode!r} (choix : {CLEAR_MODES})")
+
+
+def write(text: str, interval: float = 0.0) -> None:
+    """Tape ``text`` dans le contrôle qui a le focus."""
+    w.type_unicode(text, interval=interval)
+
+
+def fill_field(window: str | int | None, x: int, y: int, value: str, *,
+               relative: bool = True, clear: str = "ctrl-a",
+               enter: bool = False, tab: bool = False,
+               delay: float = 0.1, interval: float = 0.0) -> None:
+    """Enchaîne : clic sur le champ -> effacement -> saisie de ``value``.
+
+    ``enter`` / ``tab`` : appuie sur Entrée / Tab après la saisie.
+    ``delay`` : pause (s) entre chaque étape, pour laisser l'application réagir.
+    ``interval`` : pause (s) entre chaque caractère tapé.
+    """
+    click(window, x, y, relative=relative)
+    time.sleep(delay)
+    clear_field(clear)
+    time.sleep(delay)
+    write(value, interval=interval)
+    if enter:
+        time.sleep(delay)
+        w.press_key(w.VK_RETURN)
+    if tab:
+        time.sleep(delay)
+        w.press_key(w.VK_TAB)
+
+
+def _resolve(window: str | int | None) -> int | None:
+    if window is None:
+        return None
+    if isinstance(window, int):
+        return window
+    return w.find_window(window).hwnd

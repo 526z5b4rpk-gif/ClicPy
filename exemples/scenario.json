@@ -1,0 +1,9 @@
+{
+  "window": "Mon application",
+  "defaults": { "clear": "ctrl-a", "delay": 0.15 },
+  "fields": [
+    { "name": "Nom",    "x": 120, "y": 80,  "value": "Dupont" },
+    { "name": "Prénom", "x": 120, "y": 115, "value": "Jérôme" },
+    { "name": "Ville",  "x": 120, "y": 150, "value": "Besançon", "enter": true }
+  ]
+}
