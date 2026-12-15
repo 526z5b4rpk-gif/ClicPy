@@ -1,7 +1,6 @@
-"""Diagnostic réseau, avec un faux multimètre SCPI sur 127.0.0.1:5025
-(vrai socket TCP, vraie bibliothèque pyvisa-py)."""
+"""Network diagnostics, with a fake SCPI multimeter on 127.0.0.1:5025
+(real TCP socket, real pyvisa-py library)."""
 import os
-import socket
 import socketserver
 import sys
 import threading
@@ -19,8 +18,8 @@ except ImportError:
 
 
 class FakeInstrument(socketserver.StreamRequestHandler):
-    """mode « scpi » : répond normalement ; « tsp » : seulement *IDN?
-    (comme un DMM6500 en jeu de commandes TSP)."""
+    """mode "scpi": answers normally; "tsp": only *IDN?
+    (like a DMM6500 with the TSP command set)."""
 
     def handle(self):
         for raw in self.rfile:
@@ -32,7 +31,7 @@ class FakeInstrument(socketserver.StreamRequestHandler):
             elif self.server.mode == "scpi" and cmd == ":READ?":
                 reply = "+1.234567E+00"
             else:
-                continue  # pas de réponse : provoque un délai dépassé
+                continue  # no answer: causes a timeout
             self.wfile.write(reply.encode() + b"\n")
 
 
@@ -45,20 +44,20 @@ def start_server(mode):
     try:
         srv = Server(("127.0.0.1", 5025), FakeInstrument)
     except OSError:
-        raise unittest.SkipTest("port 5025 indisponible")
+        raise unittest.SkipTest("port 5025 unavailable")
     srv.mode = mode
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
 
-class TestOutils(unittest.TestCase):
-    def test_hote(self):
+class TestTools(unittest.TestCase):
+    def test_host(self):
         self.assertEqual(d.host_of("TCPIP0::192.168.1.10::inst0::INSTR"), "192.168.1.10")
         self.assertEqual(d.host_of("TCPIP::10.0.0.5::5025::SOCKET"), "10.0.0.5")
         self.assertEqual(d.host_of(" 192.168.1.10 "), "192.168.1.10")
 
 
-@unittest.skipUnless(HAS_PYVISA_PY, "pyvisa-py non installé")
+@unittest.skipUnless(HAS_PYVISA_PY, "pyvisa-py not installed")
 class TestDiagnostic(unittest.TestCase):
     def run_diag(self, mode):
         srv = start_server(mode)
@@ -69,24 +68,24 @@ class TestDiagnostic(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
-    def test_appareil_scpi(self):
+    def test_scpi_instrument(self):
         report = self.run_diag("scpi")
-        self.assertRegex(report, r"5025 SCPI brut \(::5025::SOCKET\) +: ouvert")
+        self.assertRegex(report, r"5025 raw SCPI \(::5025::SOCKET\) +: open")
         self.assertIn("*IDN? : OK KEITHLEY", report)
         self.assertIn(":READ?    : OK", report)
-        self.assertIn("Fonctionne avec : TCPIP0::127.0.0.1::5025::SOCKET", report)
+        self.assertIn("Works with: TCPIP0::127.0.0.1::5025::SOCKET", report)
 
-    def test_dmm6500_en_tsp(self):
+    def test_dmm6500_in_tsp(self):
         report = self.run_diag("tsp")
-        self.assertIn("mode TSP", report)
-        self.assertIn("Jeu de commandes = SCPI", report)
+        self.assertIn("TSP mode", report)
+        self.assertIn("Command Set = SCPI", report)
 
-    def test_aucun_port(self):
-        # 192.0.2.1 : adresse réservée à la documentation, ne répond jamais
+    def test_no_port(self):
+        # 192.0.2.1: address reserved for documentation, never answers
         report = "\n".join(d.diagnose("192.0.2.1", backend="@py", port_timeout=0.3))
-        self.assertIn("aucun port ne répond", report)
+        self.assertIn("no port answers", report)
 
-    def test_commande_scpi(self):
+    def test_scpi_command(self):
         import subprocess
         srv = start_server("scpi")
         try:
@@ -101,7 +100,7 @@ class TestDiagnostic(unittest.TestCase):
             srv.server_close()
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("*IDN?  ->  KEITHLEY", out.stdout)
-        self.assertIn("*CLS  (envoyée)", out.stdout)
+        self.assertIn("*CLS  (sent)", out.stdout)
         self.assertIn(":READ?  ->  +1.234567E+00", out.stdout)
 
 

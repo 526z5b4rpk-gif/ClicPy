@@ -1,17 +1,17 @@
-"""ClicPy : écrire dans une fenêtre Windows en simulant souris et clavier.
+"""ClicPy: write into a Windows window by simulating the mouse and keyboard.
 
-Exemple ::
+Example::
 
     import clicpy
-    clicpy.fill_field("Bloc-notes", 200, 150, "Bonjour à tous", enter=True)
+    clicpy.fill_field("Notepad", 200, 150, "Hello everyone", enter=True)
 """
 
 import sys
 
 from .constants import CLEAR_MODES, TYPE_METHODS
 
-# La partie souris / clavier n'existe que sous Windows ; le module de mesure
-# (clicpy.instruments) reste utilisable ailleurs, par exemple pour les tests.
+# The mouse / keyboard part only exists on Windows; the measurement module
+# (clicpy.instruments) stays usable elsewhere, for example in tests.
 if sys.platform == "win32":
     from .core import clear_field, click, fill_field, write
     from .capture import capture_points, point_under_cursor, save_scenario

@@ -1,5 +1,5 @@
-"""Test de l'interface : mesures simulées, puis envoi de A et du résultat
-dans un vrai champ Tkinter (Windows uniquement)."""
+"""GUI test: simulated measurements, then sending A and the result into a
+real Tkinter field (Windows only)."""
 import os
 import subprocess
 import sys
@@ -20,9 +20,9 @@ except ImportError:
     OK = False
 
 
-class TestModele(unittest.TestCase):
+class TestModel(unittest.TestCase):
     @unittest.skipUnless(OK, "tkinter + pyvisa-sim")
-    def test_nom_court(self):
+    def test_short_name(self):
         from clicpy.gui import short_model
         self.assertEqual(short_model("KEITHLEY INSTRUMENTS,MODEL DMM6500,0451,1.7"),
                          "Keithley DMM6500")
@@ -47,7 +47,7 @@ class TestInterface(unittest.TestCase):
             },
             "format": {"decimals": 3, "decimal_separator": ","},
             "interval": 0.2,
-        }, settings_file=os.path.join(self.tmp, "reglages.json"))
+        }, settings_file=os.path.join(self.tmp, "settings.json"))
 
     def tearDown(self):
         try:
@@ -64,9 +64,9 @@ class TestInterface(unittest.TestCase):
 
     def send_to_target(self, key):
         import clicpy
-        title = f"Cible GUI {key} {os.getpid()}"
+        title = f"GUI target {key} {os.getpid()}"
         out = os.path.join(self.tmp, f"{key}.txt")
-        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cible_tk.py"), title, out])
+        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "target_tk.py"), title, out])
         try:
             def found():
                 try:
@@ -89,7 +89,7 @@ class TestInterface(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
 
-    def test_affichage_et_envoi(self):
+    def test_display_and_send(self):
         self.app.start()
         self.pump(lambda: self.app.latest["result"] is not None)
         self.assertEqual(self.app.value_labels["a"].cget("text"), "10,000 V")
@@ -98,40 +98,40 @@ class TestInterface(unittest.TestCase):
         self.assertEqual(str(self.app.idn_labels["b"].cget("text")), "Keithley DMM6500")
 
         self.assertEqual(self.send_to_target("result"), "2,500")
-        self.assertIn("envoyé", self.app.status.cget("text"))
+        self.assertIn("sent", self.app.status.cget("text"))
         self.assertEqual(self.send_to_target("a"), "10,000")
 
         self.app.stop()
         self.pump(lambda: self.app.worker is None)
         self.assertEqual(str(self.app.send_buttons["a"].cget("state")), "disabled")
 
-    def test_un_appareil_absent(self):
-        # B renseigné mais absent : A s'affiche quand même et peut être envoyé
+    def test_one_instrument_missing(self):
+        # B configured but missing: A is still shown and can be sent
         self.app.resource_vars["b"].set("TCPIP::192.168.1.99::INSTR")
         self.app.start()
         self.pump(lambda: self.app.latest["a"] is not None)
         self.assertEqual(self.app.value_labels["a"].cget("text"), "10,000 V")
         self.assertEqual(self.app.value_labels["b"].cget("text"), "—")
         self.assertEqual(self.app.value_labels["result"].cget("text"), "—")
-        self.assertEqual(str(self.app.idn_labels["b"].cget("text")), "non connecté")
+        self.assertEqual(str(self.app.idn_labels["b"].cget("text")), "not connected")
         self.assertNotEqual(self.app.error_labels["b"].cget("text"), "")
-        self.assertIn("B absent", self.app.status.cget("text"))
+        self.assertIn("B missing", self.app.status.cget("text"))
         self.assertEqual(self.send_to_target("a"), "10,000")
 
-    def test_une_seule_adresse(self):
+    def test_single_address(self):
         self.app.resource_vars["b"].set("")
         self.app.start()
         self.pump(lambda: self.app.latest["a"] is not None)
         self.assertEqual(self.app.value_labels["a"].cget("text"), "10,000 V")
         self.assertEqual(str(self.app.send_buttons["b"].cget("state")), "disabled")
 
-    def test_erreur_connexion(self):
-        # Aucun appareil ne répond : message d'erreur et arrêt
+    def test_connection_error(self):
+        # No instrument answers: error message and stop
         self.app.resource_vars["a"].set("TCPIP::192.168.1.99::INSTR")
         self.app.resource_vars["b"].set("TCPIP::192.168.1.98::INSTR")
         self.app.start()
         self.pump(lambda: self.app.worker is None)
-        self.assertIn("Erreur", self.app.status.cget("text"))
+        self.assertIn("Error", self.app.status.cget("text"))
 
 
 if __name__ == "__main__":

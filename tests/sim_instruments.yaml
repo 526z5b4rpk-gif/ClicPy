@@ -1,13 +1,13 @@
-# Multimètres simulés pour les tests (pyvisa-sim).
-# La commande non-SCPI « SIM:VAL <x> » fixe la valeur renvoyée par READ?.
+# Simulated multimeters for the tests (pyvisa-sim).
+# The non-SCPI command "SIM:VAL <x>" sets the value returned by READ?.
 spec: "1.1"
 
 devices:
   keysight:
     eom:
       TCPIP INSTR: {q: "\n", r: "\n"}
-    # Comme un vrai appareil : une commande inconnue ne répond rien et place
-    # l'erreur dans la file lue par SYST:ERR?
+    # Like a real instrument: an unknown command gets no answer and puts the
+    # error in the queue read by SYST:ERR?
     error:
       error_queue:
         - q: "SYST:ERR?"

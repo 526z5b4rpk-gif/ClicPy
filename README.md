@@ -1,34 +1,34 @@
 # ClicPy
 
-Petit utilitaire Python pour **écrire dans une fenêtre Windows** en simulant la
-souris et le clavier : il clique dans un champ, l'efface, puis tape une valeur.
+A small Python utility that **writes into a Windows window** by simulating the
+mouse and keyboard: it clicks a field, clears it, then types a value.
 
-- Aucune dépendance pour la saisie : seulement la bibliothèque standard (`ctypes` + API Win32 `SendInput`).
-- Lecture de multimètres Keysight 34465A / Keithley DMM6500 en Ethernet (VISA), en parallèle, avec calcul et envoi du résultat.
-- Gère les accents et tous les caractères Unicode (é, à, ç, €, emojis…), quelle que soit la disposition du clavier.
-- Coordonnées **relatives à la fenêtre** par défaut : le script fonctionne même si la fenêtre est déplacée.
-- Gère la mise à l'échelle de l'affichage (DPI 125 %, 150 %…), y compris en multi-écrans.
-- Trois méthodes de saisie pour s'adapter à chaque application (voir plus bas).
-- Signale clairement quand Windows va bloquer la saisie (application lancée en administrateur).
+- No dependency for typing: only the standard library (`ctypes` + the Win32 `SendInput` API).
+- Reads Keysight 34465A / Keithley DMM6500 multimeters over Ethernet (VISA), in parallel, computes a result and sends it.
+- Handles accents and every Unicode character (é, à, ç, €, emojis…), whatever the keyboard layout.
+- Coordinates are **relative to the window** by default: the script still works if the window is moved.
+- Handles display scaling (125 %, 150 % DPI…), including on multiple screens.
+- Three typing methods to suit each application (see below).
+- Clearly reports when Windows is going to block typing (application running as administrator).
 
-## Compatibilité
+## Compatibility
 
-| | Pris en charge |
+| | Supported |
 |---|---|
 | Windows | 7, 8.1, 10, 11, Server 2016+ |
-| Python | 3.8 à 3.13, en **32 ou 64 bits** |
-| Dispositions clavier | Toutes (AZERTY, QWERTY, QWERTZ…) |
-| Dépendances | Aucune |
+| Python | 3.8 to 3.13, **32- or 64-bit** |
+| Keyboard layouts | All (AZERTY, QWERTY, QWERTZ…) |
+| Dependencies | None |
 
-Testé automatiquement à chaque modification (GitHub Actions) sur Windows
-Server 2022 et 2025, avec Python 3.8, 3.12 (32 bits) et 3.13 : un vrai champ
-texte est rempli avec chaque méthode, puis son contenu est vérifié.
+Tested automatically on every change (GitHub Actions) on Windows Server 2022
+and 2025, with Python 3.8, 3.12 (32-bit) and 3.13: a real text field is filled
+with each method, then its content is checked.
 
-Windows 7 et 8.1 utilisent les mêmes fonctions Windows avec un mode de
-repli pour la mise à l'échelle, mais ils ne sont pas testés automatiquement.
-Python 3.8 est la dernière version qui s'installe sur Windows 7.
+Windows 7 and 8.1 use the same Windows functions with a fallback for display
+scaling, but they are not tested automatically. Python 3.8 is the last version
+that installs on Windows 7.
 
-Pour vérifier votre configuration :
+To check your setup:
 
 ```bat
 python -m clicpy info
@@ -40,111 +40,112 @@ python -m clicpy info
 pip install .
 ```
 
-Ou sans installation : lancez `python -m clicpy ...` depuis le dossier du projet.
+Or without installing: run `python -m clicpy ...` from the project folder.
 
-## Utilisation en ligne de commande
+## Command line
 
-### 1. Trouver la fenêtre
+### 1. Find the window
 
 ```bat
 python -m clicpy list
-python -m clicpy list bloc-notes
+python -m clicpy list notepad
 ```
 
-### 2. Trouver les coordonnées du champ
+### 2. Find the field coordinates
 
 ```bat
 python -m clicpy capture
 ```
 
-Survolez un champ avec la souris, puis appuyez sur **Ctrl** (seul). Un bip
-confirme le relevé, et ClicPy affiche la commande et le code Python prêts à
-copier :
+Hover over a field with the mouse, then press **Ctrl** (alone). A beep
+confirms the capture, and ClicPy prints the command and the Python code, ready
+to copy:
 
 ```
-[1] 'Sans titre - Bloc-notes' (Notepad.exe)  ->  x=200, y=150
-    python -m clicpy write -w "Sans titre - Bloc-notes" -x 200 -y 150 -v "..."
-    clicpy.fill_field('Sans titre - Bloc-notes', 200, 150, "...")
+[1] 'Untitled - Notepad' (Notepad.exe)  ->  x=200, y=150
+    python -m clicpy write -w "Untitled - Notepad" -x 200 -y 150 -v "..."
+    clicpy.fill_field('Untitled - Notepad', 200, 150, "...")
 ```
 
-Relevez autant de champs que nécessaire, puis appuyez sur **Échap**. Les
-raccourcis comme Ctrl+C ne déclenchent pas de relevé.
+Capture as many fields as needed, then press **Esc**. Shortcuts such as
+Ctrl+C do not trigger a capture.
 
-Pour générer directement un scénario avec tous les champs relevés (il ne reste
-qu'à remplir les valeurs) :
+To generate a scenario with all the captured fields directly (you then only
+have to fill in the values):
 
 ```bat
-python -m clicpy capture -o mon_scenario.json
+python -m clicpy capture -o my_scenario.json
 ```
 
-Les coordonnées sont relatives à la fenêtre **sous la souris** : inutile de
-cliquer dessus avant. `python -m clicpy position` affiche aussi la position en
-continu.
+The coordinates are relative to the window **under the mouse**: no need to
+click it first. `python -m clicpy position` also shows the position
+continuously.
 
-### 3. Écrire dans le champ
+### 3. Write into the field
 
 ```bat
-python -m clicpy write --window "Bloc-notes" -x 200 -y 150 --value "Bonjour à tous"
+python -m clicpy write --window "Notepad" -x 200 -y 150 --value "Hello everyone"
 ```
 
-| Option | Rôle |
+| Option | Purpose |
 |---|---|
-| `-w`, `--window` | Titre (ou partie du titre, sans tenir compte de la casse) de la fenêtre |
-| `-x`, `-y` | Position du champ (relative à la zone cliente de la fenêtre) |
-| `-v`, `--value` | Texte à écrire (`-` pour le lire sur l'entrée standard) |
-| `--screen` | `x`/`y` sont des coordonnées écran absolues |
-| `--method` | Méthode de saisie : `unicode` (défaut), `keys`, `paste` |
-| `--clear` | Méthode d'effacement : `ctrl-a` (défaut), `home-end`, `backspace`, `none` |
-| `--enter` / `--tab` | Appuyer sur Entrée / Tab après la saisie |
-| `--delay` | Pause entre les étapes (défaut : 0,1 s) |
-| `--interval` | Pause entre chaque caractère (pour les applications lentes) |
-| `--wait` | Attendre N secondes avant de commencer |
+| `-w`, `--window` | Window title (or part of it, case-insensitive) |
+| `-x`, `-y` | Field position (relative to the window's client area) |
+| `-v`, `--value` | Text to type (`-` to read it from standard input) |
+| `--screen` | `x`/`y` are absolute screen coordinates |
+| `--method` | Typing method: `unicode` (default), `keys`, `paste` |
+| `--clear` | Clear method: `ctrl-a` (default), `home-end`, `backspace`, `none` |
+| `--enter` / `--tab` | Press Enter / Tab after typing |
+| `--delay` | Pause between steps (default: 0.1 s) |
+| `--interval` | Pause between characters (for slow applications) |
+| `--wait` | Wait N seconds before starting |
 
-### 4. Remplir plusieurs champs (scénario JSON)
+### 4. Fill several fields (JSON scenario)
 
 ```bat
-python -m clicpy run exemples\scenario.json
+python -m clicpy run examples\scenario.json
 ```
 
 ```json
 {
-  "window": "Mon application",
+  "window": "My application",
   "defaults": { "clear": "ctrl-a", "delay": 0.15 },
   "fields": [
-    { "name": "Nom",    "x": 120, "y": 80,  "value": "Dupont" },
-    { "name": "Prénom", "x": 120, "y": 115, "value": "Jérôme", "enter": true }
+    { "name": "Last name",  "x": 120, "y": 80,  "value": "Smith" },
+    { "name": "First name", "x": 120, "y": 115, "value": "Zoë", "enter": true }
   ]
 }
 ```
 
-Chaque champ accepte les mêmes options que `fill_field` (`method`, `clear`,
-`enter`, `tab`, `delay`, `interval`, `relative`, `window`). Le fichier peut être
-enregistré avec le Bloc-notes, avec ou sans BOM.
+Each field accepts the same options as `fill_field` (`method`, `clear`,
+`enter`, `tab`, `delay`, `interval`, `relative`, `window`). The file can be
+saved with Notepad, with or without a BOM.
 
-## Mesurer avec des multimètres et envoyer le résultat
+## Measuring with multimeters and sending the result
 
-La commande `mesure` lit **en parallèle** plusieurs multimètres en VISA (SCPI),
-calcule un résultat (par défaut `a / b`) puis l'écrit dans la fenêtre cible.
+The `measure` command reads several multimeters **in parallel** over VISA
+(SCPI), computes a result (`a / b` by default) and types it into the target
+window.
 
-Appareils pris en charge (reconnus automatiquement avec `*IDN?`) :
-- **Keysight** 34465A (et 34460A, 34461A, 34470A, 34410A, 34411A) ;
-- **Keithley** DMM6500 (et DAQ6510, DMM7510, 2000, 2010…), en jeu de
-  commandes **SCPI** : sur la face avant, *Menu > Système > Paramètres >
-  Jeu de commandes*, et non TSP ;
-- tout autre appareil SCPI qui répond à `READ?` (requête modifiable).
+Supported instruments (recognised automatically with `*IDN?`):
+- **Keysight** 34465A (and 34460A, 34461A, 34470A, 34410A, 34411A);
+- **Keithley** DMM6500 (and DAQ6510, DMM7510, 2000, 2010…), with the **SCPI**
+  command set: on the front panel, *Menu > System > Settings > Command Set*,
+  not TSP;
+- any other SCPI instrument that answers `READ?` (the query can be changed).
 
 ### Installation
 
-Cette partie nécessite `pyvisa`. Dans votre environnement virtuel :
+This part requires `pyvisa`. In your virtual environment:
 
 ```bat
 pip install -r requirements.txt
 ```
 
-`pyvisa-py` (installé avec) suffit pour l'Ethernet, sans autre logiciel. Si
-Keysight IO Libraries ou NI-VISA est installé, il est utilisé en priorité.
+`pyvisa-py` (installed with it) is enough for Ethernet, with no other
+software. If Keysight IO Libraries or NI-VISA is installed, it is used first.
 
-### 1. Tester la connexion
+### 1. Test the connection
 
 ```bat
 python -m clicpy idn TCPIP::192.168.1.10::INSTR TCPIP::192.168.1.11::INSTR
@@ -155,39 +156,38 @@ TCPIP::192.168.1.10::INSTR  ->  Keysight Technologies,34465A,MY12345678,...
 TCPIP::192.168.1.11::INSTR  ->  KEITHLEY INSTRUMENTS,MODEL DMM6500,04512345,...
 ```
 
-L'adresse IP s'affiche sur la face avant de l'appareil (menu des paramètres
-réseau / LAN). Le PC et les appareils doivent être sur le même réseau.
-En cas d'échec avec `::INSTR`, essayez le port direct
-`TCPIP::192.168.1.10::5025::SOCKET`.
+The IP address is shown on the instrument's front panel (network / LAN
+settings menu). The PC and the instruments must be on the same network. If
+`::INSTR` fails, try the direct port `TCPIP::192.168.1.10::5025::SOCKET`.
 
-### En cas d'erreur (`VI_ERROR_TMO`…) : diagnostic
+### On errors (`VI_ERROR_TMO`…): diagnostics
 
 ```bat
 python -m clicpy diag 192.168.1.10
 ```
 
-Le diagnostic teste les ports réseau de l'appareil, une requête `*IDN?` en
-socket direct (sans VISA), puis `*IDN?`, `SYST:ERR?` et la lecture via VISA en
-`::INSTR` et en `::5025::SOCKET`. Il termine par la cause probable et l'adresse
-qui fonctionne. Causes fréquentes de `VI_ERROR_TMO` alors que la page web de
-l'appareil s'ouvre :
+The diagnostics test the instrument's network ports, an `*IDN?` query over a
+direct socket (without VISA), then `*IDN?`, `SYST:ERR?` and a reading through
+VISA with `::INSTR` and `::5025::SOCKET`. They end with the likely cause and
+the address that works. Common causes of `VI_ERROR_TMO` while the instrument's
+web page opens fine:
 
-- **Keithley DMM6500 en mode TSP** : il répond à `*IDN?` mais pas aux autres
-  commandes SCPI. Sur la face avant, *Menu > Système > Paramètres > Jeu de
-  commandes* = **SCPI**, puis redémarrez l'appareil ;
-- **port VXI-11 bloqué** : utilisez `TCPIP::<ip>::5025::SOCKET` ;
-- **mesure plus longue que le délai** : augmentez `timeout_ms` ;
-- **déclenchement non immédiat** (34465A) : ajoutez `"TRIG:SOUR IMM"` dans `setup`.
+- **Keithley DMM6500 in TSP mode**: it answers `*IDN?` but not the other SCPI
+  commands. On the front panel, *Menu > System > Settings > Command Set* =
+  **SCPI**, then restart the instrument;
+- **VXI-11 port blocked**: use `TCPIP::<ip>::5025::SOCKET`;
+- **measurement longer than the timeout**: increase `timeout_ms`;
+- **trigger not immediate** (34465A): add `"TRIG:SOUR IMM"` to `setup`.
 
-### Envoyer des commandes SCPI à la main
+### Sending SCPI commands by hand
 
 ```bat
 python -m clicpy scpi TCPIP::192.168.1.10::INSTR "*IDN?" "CONF:VOLT:DC" "READ?"
 ```
 
-Les commandes contenant `?` affichent la réponse de l'appareil.
+Commands that contain `?` print the instrument's answer.
 
-### 2. Configurer (`exemples/mesure.json`)
+### 2. Configure (`examples/measure.json`)
 
 ```json
 {
@@ -198,213 +198,212 @@ Les commandes contenant `?` affichent la réponse de l'appareil.
   },
   "formula": "a / b",
   "format": { "decimals": 6, "decimal_separator": "," },
-  "target": { "window": "Mon application", "x": 120, "y": 80, "enter": true },
+  "target": { "window": "My application", "x": 120, "y": 80, "enter": true },
   "interval": 1,
   "count": 1,
   "csv": ""
 }
 ```
 
-| Clé | Rôle |
+| Key | Purpose |
 |---|---|
-| `instruments` | Les appareils. Le nom (`a`, `b`, ou `tension`, `courant`…) est utilisé dans la formule |
-| `resource` | Adresse VISA de l'appareil |
-| `function` | Optionnel : `VOLT:DC`, `VOLT:AC`, `CURR:DC`, `CURR:AC`, `RES`, `FRES`, `FREQ`, `TEMP`… **Sans `function`, l'appareil garde le réglage de sa face avant** |
-| `range`, `nplc` | Optionnels : calibre (`"AUTO"` ou valeur) et temps d'intégration |
-| `setup`, `query` | Optionnels : commandes SCPI en plus, requête de lecture personnalisée |
-| `timeout_ms` | Délai de réponse (défaut 5000) |
-| `formula` | Calcul avec `+ - * /`, parenthèses et `abs()`, ex. `a / b * 1000` |
-| `format` | `decimals`, `decimal_separator` (`","` ou `"."`), `scientific`, `prefix`, `suffix` |
-| `target` | Où écrire : mêmes options que `write` (`window`, `x`, `y`, `clear`, `method`, `enter`, `tab`…) |
-| `interval`, `count` | Secondes entre deux mesures ; nombre de mesures (`0` = sans fin) |
-| `csv` | Fichier où enregistrer chaque mesure (s'ouvre dans Excel) |
+| `instruments` | The instruments. The name (`a`, `b`, or `voltage`, `current`…) is used in the formula |
+| `resource` | VISA address of the instrument |
+| `function` | Optional: `VOLT:DC`, `VOLT:AC`, `CURR:DC`, `CURR:AC`, `RES`, `FRES`, `FREQ`, `TEMP`… **Without `function`, the instrument keeps its front-panel setting** |
+| `range`, `nplc` | Optional: range (`"AUTO"` or a value) and integration time |
+| `setup`, `query` | Optional: extra SCPI commands, custom read query |
+| `timeout_ms` | Answer timeout (default 5000) |
+| `formula` | Calculation with `+ - * /`, parentheses and `abs()`, e.g. `a / b * 1000` |
+| `format` | `decimals`, `decimal_separator` (`","` or `"."`), `scientific`, `prefix`, `suffix` |
+| `target` | Where to type: same options as `write` (`window`, `x`, `y`, `clear`, `method`, `enter`, `tab`…) |
+| `interval`, `count` | Seconds between two measurements; number of measurements (`0` = endless) |
+| `csv` | File where each measurement is logged (opens in Excel) |
 
-Les coordonnées du champ s'obtiennent avec `python -m clicpy capture`.
+Get the field coordinates with `python -m clicpy capture`.
 
-### 3. Lancer
+### 3. Run
 
 ```bat
-python -m clicpy mesure exemples\mesure.json --test     :: mesurer sans envoyer
-python -m clicpy mesure exemples\mesure.json            :: mesurer et envoyer
-python -m clicpy mesure exemples\mesure.json --count 0 --interval 2 --csv mesures.csv
+python -m clicpy measure examples\measure.json --test     :: measure without sending
+python -m clicpy measure examples\measure.json            :: measure and send
+python -m clicpy measure examples\measure.json --count 0 --interval 2 --csv measures.csv
 ```
 
 ```
-13:13:01  a=1.2345  b=0.5  ->  a / b = 2,469000  [envoyé]
+13:13:01  a=1.2345  b=0.5  ->  a / b = 2,469000  [sent]
 ```
 
-Les deux appareils sont interrogés en même temps, chacun dans son propre fil
-d'exécution. Sans erreur, la valeur est écrite dans le champ. Une division par
-zéro ou un dépassement de calibre (OVLD) n'envoie rien. En mesure unique,
-l'erreur arrête le programme. En mesure répétée, elle est signalée et la mesure
-suivante a lieu normalement.
+Both instruments are queried at the same time, each in its own thread. When
+there is no error, the value is typed into the field. A division by zero or an
+over-range (OVLD) sends nothing. With a single measurement, the error stops
+the program. With repeated measurements, it is reported and the next
+measurement runs normally.
 
-En mesure répétée, ClicPy reprend la main sur la souris et le clavier à chaque
-envoi : n'utilisez pas le PC pendant ce temps.
+With repeated measurements, ClicPy takes over the mouse and keyboard at each
+send: do not use the PC meanwhile.
 
-### Interface graphique
+### Graphical interface
 
-![Interface ClicPy : réglages repliés et dépliés](docs/interface.png)
+![ClicPy GUI: settings collapsed and expanded](docs/gui.png)
 
-Une fenêtre étroite, en une seule colonne, à placer à côté de l'autre logiciel.
-Elle reste au premier plan (option désactivable).
+A narrow, single-column window to place next to the other software. It stays
+on top (can be turned off).
 
-Lancez-la par **double-clic sur `interface.bat`**, qui utilise `.venv` s'il
-existe et n'ouvre pas de console. Vous pouvez aussi taper :
+Start it by **double-clicking `gui.bat`**, which uses `.venv` if it exists and
+opens no console. You can also type:
 
 ```bat
 python -m clicpy gui
-python -m clicpy gui exemples\mesure.json      :: avec des réglages de départ
+python -m clicpy gui examples\measure.json      :: with initial settings
 ```
 
-1. **⚙** affiche les réglages : adresses VISA des deux appareils, fonction
-   (« Face avant » garde le réglage de l'appareil), formule, décimales, champ
-   cible. **Relever (survol + Ctrl)** : survolez le champ cible dans l'autre
-   logiciel et appuyez sur **Ctrl**.
-2. **▶ Démarrer** : A, B et le résultat se mettent à jour en continu. Le modèle
-   détecté s'affiche au-dessus de chaque mesure.
-3. **Cliquez sur une valeur** pour l'envoyer dans le champ. Elle part sans
-   unité, avec le séparateur choisi.
-4. **⚙** replie les réglages : il ne reste que les trois valeurs.
+1. **⚙** shows the settings: VISA addresses of both instruments, function
+   ("Front panel" keeps the instrument's setting), formula, decimals, target
+   field. **Capture (hover + Ctrl)**: hover over the target field in the other
+   software and press **Ctrl**.
+2. **▶ Start**: A, B and the result update continuously. The detected model is
+   shown above each measurement.
+3. **Click a value** to send it to the field. It is sent without a unit, with
+   the chosen separator.
+4. **⚙** collapses the settings: only the three values remain.
 
-Un appareil en erreur (déconnexion, OVLD) est signalé en rouge sous sa valeur,
-qui devient grisée. L'autre appareil continue d'être affiché. Les réglages sont
-mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`), et l'interface
-s'ouvre ensuite directement en version repliée. **Ouvrir… / Enregistrer…**
-utilisent le même format que `mesure.json`.
+An instrument in error (disconnected, OVLD) is reported in red under its
+value, which is greyed out. The other instrument keeps being displayed. The
+settings are saved on close (`%APPDATA%\ClicPy\interface.json`), and the GUI
+then opens collapsed. **Open… / Save…** use the same format as
+`measure.json`.
 
-### Avec un seul appareil
+### With a single instrument
 
-- **Interface** : laissez l'adresse de l'autre appareil vide, ou gardez-la. Un
-  appareil absent (éteint, débranché) est marqué « non connecté », l'autre est
-  mesuré et envoyé normalement, et l'absent est réessayé toutes les 5 secondes
-  en arrière-plan. Il réapparaît dès qu'il répond. Le résultat calculé reste
-  vide tant qu'il manque une valeur à la formule.
-- **Commande `mesure`** : ne déclarez qu'un appareil et adaptez la formule
-  (par exemple `"formula": "a"` ou `"a * 1000"`). En ligne de commande, un
-  appareil déclaré mais absent arrête la mesure, pour ne jamais envoyer de
-  résultat incomplet.
+- **GUI**: leave the other instrument's address empty, or keep it. A missing
+  instrument (off, unplugged) is marked "not connected", the other is measured
+  and sent normally, and the missing one is retried every 5 seconds in the
+  background. It comes back as soon as it answers. The computed result stays
+  empty as long as the formula is missing a value.
+- **`measure` command**: declare only one instrument and adapt the formula
+  (for example `"formula": "a"` or `"a * 1000"`). On the command line, an
+  instrument that is declared but missing stops the measurement, so that an
+  incomplete result is never sent.
 
-### Essayer sans appareil
+### Trying without an instrument
 
-`exemples/mesure_simulee.json` simule un 34465A et un DMM6500 (nécessite
-`pip install pyvisa-sim`). À lancer depuis le dossier du projet :
+`examples/measure_simulated.json` simulates a 34465A and a DMM6500 (requires
+`pip install pyvisa-sim`). Run it from the project folder:
 
 ```bat
-python -m clicpy mesure exemples\mesure_simulee.json --test
-python -m clicpy gui exemples\mesure_simulee.json
+python -m clicpy measure examples\measure_simulated.json --test
+python -m clicpy gui examples\measure_simulated.json
 ```
 
-### Depuis Python
+### From Python
 
 ```python
 from clicpy import instruments as ins
 
-config = ins.load_config("exemples/mesure.json")
+config = ins.load_config("examples/measure.json")
 with ins.Bench(config.instruments) as bench:
     v = bench.read()                 # {"a": 1.2345, "b": 0.5}
 print(v["a"] / v["b"])
 ```
 
-## Clavier numérique virtuel (tactile)
+## Virtual numeric keypad (touch screen)
 
-![Clavier ClicPy : tailles petite, moyenne et grande](docs/clavier.png)
+![ClicPy keypad: small, medium and large sizes](docs/keypad.png)
 
-Un pavé numérique minuscule, pour saisir une valeur au doigt dans n'importe
-quelle application. Lancez-le par **double-clic sur `clavier.bat`**, ou avec
-`python -m clicpy clavier`.
+A tiny numeric keypad, to type a value with a finger into any application.
+Start it by **double-clicking `keypad.bat`**, or with
+`python -m clicpy keypad`.
 
-1. Touchez le champ dans l'application.
-2. Touchez les chiffres : ils s'écrivent directement dans ce champ.
+1. Tap the field in the application.
+2. Tap the digits: they are typed straight into that field.
 
-| Touche | Action |
+| Key | Action |
 |---|---|
-| `0`–`9`, `,`, `−` | Chiffres, séparateur décimal, signe moins |
-| `⌫` | Efface un caractère (maintenir pour effacer en continu) |
-| `C` | Efface tout le champ |
-| `⏎` | Entrée (valide la saisie) |
+| `0`–`9`, `,`, `−` | Digits, decimal separator, minus sign |
+| `⌫` | Deletes one character (hold to keep deleting) |
+| `C` | Clears the whole field |
+| `⏎` | Enter (confirms the input) |
 
-Le clavier ne prend jamais le focus, comme le clavier visuel de Windows :
-l'application garde son champ actif pendant la saisie. Il reste au premier plan
-et n'apparaît pas dans la barre des tâches.
+The keypad never takes the focus, like the Windows on-screen keyboard: the
+application keeps its field active while you type. It stays on top and does
+not appear in the taskbar.
 
-**Appui long** (ou clic droit) sur une touche ouvre le menu des réglages :
-- séparateur décimal (virgule ou point) ;
-- taille des touches : petite (162 px de côté), moyenne (210 px) ou grande
-  (274 px) ;
-- méthode de saisie : « Touches du clavier » pour les applications qui ignorent
-  la saisie Unicode ;
-- premier plan ;
-- quitter.
+A **long press** (or right-click) on a key opens the settings menu:
+- decimal separator (comma or dot);
+- key size: small (162 px square), medium (210 px) or large (274 px);
+- typing method: "Keyboard keys" for applications that ignore Unicode input;
+- always on top;
+- quit.
 
-Les réglages et la position de la fenêtre sont mémorisés
-(`%APPDATA%\ClicPy\clavier.json`). Si la position mémorisée n'est plus
-visible, par exemple après une prise en main à distance ou un écran débranché,
-le clavier revient en bas à droite de l'écran. Relancer `clavier.bat` ramène le
-clavier déjà ouvert au lieu d'en ouvrir un second.
+The settings and the window position are saved
+(`%APPDATA%\ClicPy\keypad.json`). If the saved position is no longer visible,
+for example after a remote-control session or with a screen unplugged, the
+keypad comes back to the bottom right of the screen. Running `keypad.bat`
+again brings back the keypad that is already open instead of opening a second
+one.
 
-En cas de souci :
-- `clavier.bat reset` replace le clavier en bas à droite ;
-- `clavier.bat debug` le lance avec une console, pour lire les erreurs.
+If something goes wrong:
+- `keypad.bat reset` moves the keypad back to the bottom right;
+- `keypad.bat debug` starts it with a console, to read the errors.
 
-Les erreurs de démarrage s'affichent aussi dans une fenêtre et sont
-enregistrées dans `%APPDATA%\ClicPy\clavier.log`.
+Startup errors are also shown in a window and logged to
+`%APPDATA%\ClicPy\keypad.log`.
 
-## Utilisation depuis Python
+## Using it from Python
 
 ```python
 import clicpy
 
-# Tout-en-un : clic -> effacement -> saisie
-clicpy.fill_field("Bloc-notes", 200, 150, "Bonjour à tous", enter=True)
+# All in one: click -> clear -> type
+clicpy.fill_field("Notepad", 200, 150, "Hello everyone", enter=True)
 
-# Ou étape par étape
-clicpy.click("Mon application", 120, 80)
+# Or step by step
+clicpy.click("My application", 120, 80)
 clicpy.clear_field("home-end")
-clicpy.write("Jérôme")
+clicpy.write("Zoë")
 ```
 
-## Méthodes de saisie
+## Typing methods
 
-| Méthode | Fonctionnement | Quand l'utiliser |
+| Method | How it works | When to use it |
 |---|---|---|
-| `unicode` | Envoie chaque caractère en Unicode | Par défaut : la plupart des applications, tous les caractères, tous les claviers |
-| `keys` | Simule les vraies touches selon la disposition clavier (Maj, AltGr…) | Applications qui ignorent la saisie Unicode : Java, anciens logiciels, Citrix, bureau à distance |
-| `paste` | Copie dans le presse-papiers puis Ctrl+V | Textes longs, ou applications qui refusent toute frappe simulée |
+| `unicode` | Sends each character as Unicode | Default: most applications, every character, every keyboard |
+| `keys` | Simulates the real keys for the keyboard layout (Shift, AltGr…) | Applications that ignore Unicode input: Java, old software, Citrix, remote desktop |
+| `paste` | Copies to the clipboard then Ctrl+V | Long texts, or applications that refuse any simulated keystroke |
 
-Avec `keys`, un caractère absent du clavier (par exemple « ê », qui nécessite
-une touche morte en AZERTY) est envoyé en Unicode. Avec `paste`, le texte qui
-était dans le presse-papiers est remis ensuite. Une image ou un fichier copié
-avant, en revanche, est perdu.
+With `keys`, a character that is not on the keyboard (for example "ê", which
+needs a dead key on AZERTY) is sent as Unicode. With `paste`, the text that
+was in the clipboard is put back afterwards. An image or a file copied before,
+however, is lost.
 
-## Méthodes d'effacement
+## Clear methods
 
-| Mode | Touches simulées | Quand l'utiliser |
+| Mode | Simulated keys | When to use it |
 |---|---|---|
-| `ctrl-a` | Ctrl+A, Suppr | La plupart des champs |
-| `home-end` | Début, Maj+Fin, Suppr | Quand Ctrl+A sélectionne autre chose que le champ |
-| `backspace` | Fin, puis 50 × Retour arrière | Champs qui ignorent la sélection |
-| `none` | — | Ajouter du texte sans effacer |
+| `ctrl-a` | Ctrl+A, Delete | Most fields |
+| `home-end` | Home, Shift+End, Delete | When Ctrl+A selects something other than the field |
+| `backspace` | End, then 50 × Backspace | Fields that ignore selection |
+| `none` | — | Append text without clearing |
 
-## Limites
+## Limitations
 
-- Si l'application cible est lancée **en administrateur**, le script doit l'être aussi :
-  Windows bloque les entrées simulées d'un processus moins privilégié, sans aucune
-  erreur. ClicPy le détecte et s'arrête avec un message clair. Pour désactiver
-  ce contrôle : `set CLICPY_SKIP_ADMIN_CHECK=1`.
-- La session doit être ouverte et l'écran déverrouillé : les entrées simulées ne
-  fonctionnent pas sur un écran verrouillé ou une session RDP réduite.
-- Pendant l'exécution, ne touchez pas à la souris ni au clavier.
-- Écrans de connexion, UAC et jeux en plein écran (DirectInput) ne sont pas pris en charge.
+- If the target application runs **as administrator**, the script must too:
+  Windows blocks simulated input from a less privileged process, without any
+  error. ClicPy detects it and stops with a clear message. To disable this
+  check: `set CLICPY_SKIP_ADMIN_CHECK=1`.
+- The session must be open and the screen unlocked: simulated input does not
+  work on a locked screen or a minimised RDP session.
+- Do not touch the mouse or keyboard while it runs.
+- Logon screens, UAC and full-screen games (DirectInput) are not supported.
 
 ## Tests
 
-À lancer sous Windows, dans une session de bureau ouverte :
+Run them on Windows, in an open desktop session:
 
 ```bat
 pip install pyvisa pyvisa-py pyvisa-sim
 python -m unittest discover -s tests -v
 ```
 
-Les multimètres y sont simulés (`tests/sim_instruments.yaml`), donc aucun
-appareil n'est nécessaire.
+The multimeters are simulated (`tests/sim_instruments.yaml`), so no instrument
+is needed.

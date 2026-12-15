@@ -8,7 +8,7 @@
   },
   "formula": "a / b",
   "format": { "decimals": 6, "decimal_separator": "," },
-  "target": { "window": "Bloc-notes", "x": 200, "y": 150, "clear": "ctrl-a" },
+  "target": { "window": "Notepad", "x": 200, "y": 150, "clear": "ctrl-a" },
   "interval": 0.5,
   "count": 1
 }

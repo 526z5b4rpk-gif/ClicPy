@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "clicpy"
 version = "0.1.0"
-description = "Écrire dans une fenêtre Windows en simulant souris et clavier"
+description = "Write into a Windows window by simulating the mouse and keyboard"
 readme = "README.md"
 requires-python = ">=3.8"
 dependencies = []
 
 [project.optional-dependencies]
-# Lecture des multimètres (commande « mesure ») : pip install .[visa]
+# Multimeter reading ("measure" command): pip install .[visa]
 visa = ["pyvisa>=1.11", "pyvisa-py>=0.5"]
 test = ["pyvisa>=1.11", "pyvisa-py>=0.5", "pyvisa-sim>=0.5"]
 
@@ -19,7 +19,7 @@ test = ["pyvisa>=1.11", "pyvisa-py>=0.5", "pyvisa-sim>=0.5"]
 clicpy = "clicpy.cli:main"
 
 [project.gui-scripts]
-clicpy-mesures = "clicpy.gui:main"
+clicpy-measure = "clicpy.gui:main"
 
 [tool.setuptools]
 packages = ["clicpy"]

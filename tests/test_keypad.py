@@ -1,5 +1,5 @@
-"""Clavier virtuel : de vrais clics de souris sur les touches doivent écrire
-dans le champ d'une autre application, sans lui prendre le focus."""
+"""Virtual keypad: real mouse clicks on the keys must type into the field of
+another application, without taking its focus."""
 import os
 import subprocess
 import sys
@@ -19,16 +19,16 @@ except ImportError:
 
 
 @unittest.skipUnless(HAS_TK and sys.platform == "win32", "Windows + tkinter")
-class TestClavier(unittest.TestCase):
+class TestKeypad(unittest.TestCase):
     def setUp(self):
         import tkinter as tk
         import clicpy
-        from clicpy.clavier import Keypad
+        from clicpy.keypad import Keypad
         self.tmp = tempfile.mkdtemp()
-        self.out = os.path.join(self.tmp, "champ.txt")
-        self.title = f"Cible clavier {os.getpid()}"
-        # Fenêtre cible en (200, 200) ; clavier à droite, sans chevauchement
-        self.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cible_tk.py"),
+        self.out = os.path.join(self.tmp, "field.txt")
+        self.title = f"Keypad target {os.getpid()}"
+        # Target window at (200, 200); keypad on the right, no overlap
+        self.proc = subprocess.Popen([sys.executable, os.path.join(HERE, "target_tk.py"),
                                       self.title, self.out])
         deadline = time.monotonic() + 15
         while True:
@@ -36,17 +36,17 @@ class TestClavier(unittest.TestCase):
                 clicpy.find_window(self.title, exact=True)
                 break
             except LookupError:
-                self.assertLess(time.monotonic(), deadline, "fenêtre cible absente")
+                self.assertLess(time.monotonic(), deadline, "target window missing")
                 time.sleep(0.2)
         self.root = tk.Tk()
         self.pad = Keypad(self.root, {"position": "+700+200", "separator": ","},
-                          settings_file=os.path.join(self.tmp, "clavier.json"))
+                          settings_file=os.path.join(self.tmp, "keypad.json"))
         self.pump(0.5)
         from clicpy import winapi as w
-        from clicpy.clavier import default_position
-        # Le clavier doit être à la position demandée, à côté de la cible
+        from clicpy.keypad import default_position
+        # The keypad must be at the requested position, next to the target
         self.assertEqual((self.root.winfo_x(), self.root.winfo_y()), (700, 200),
-                         f"zone utile={w.work_area()} défaut={default_position(210, 210)}")
+                         f"work area={w.work_area()} default={default_position(210, 210)}")
 
     def tearDown(self):
         try:
@@ -63,7 +63,7 @@ class TestClavier(unittest.TestCase):
             time.sleep(0.02)
 
     def tap(self, action):
-        """Vrai clic de souris au centre de la touche."""
+        """Real mouse click in the centre of the key."""
         from clicpy import winapi as w
         btn = self.pad.buttons[action]
         x = btn.winfo_rootx() + btn.winfo_width() // 2
@@ -72,31 +72,31 @@ class TestClavier(unittest.TestCase):
         w.mouse_click(x, y)
         self.pump(0.15)
         after = w.get_foreground_window()
-        print(f"  touche {action!r} en ({x}, {y}), clavier en "
-              f"({self.root.winfo_rootx()}, {self.root.winfo_rooty()}): premier plan {before.title if before else None!r} -> "
+        print(f"  key {action!r} at ({x}, {y}), keypad at "
+              f"({self.root.winfo_rootx()}, {self.root.winfo_rooty()}): foreground {before.title if before else None!r} -> "
               f"{after.title if after else None!r}, no_activate="
-              f"{w.is_no_activate(self.pad.hwnd)}, filet={self.pad.fallbacks}", flush=True)
+              f"{w.is_no_activate(self.pad.hwnd)}, fallbacks={self.pad.fallbacks}", flush=True)
 
-    def test_saisie_dans_une_autre_appli(self):
+    def test_typing_into_another_app(self):
         import clicpy
         from clicpy import winapi as w
         target = clicpy.find_window(self.title, exact=True).hwnd
         self.assertTrue(w.is_no_activate(self.pad.hwnd))
 
-        clicpy.click(self.title, 60, 35)      # l'utilisateur touche le champ
+        clicpy.click(self.title, 60, 35)      # the user taps the field
         self.pump(0.3)
         for action in ("clear", "1", "sep", "5", "back", "7", "-"):
             self.tap(action)
-        # Le clavier n'a jamais pris le focus
+        # The keypad never took the focus
         self.assertTrue(w.is_target_foreground(target),
-                        "le clavier a pris le focus à l'application cible")
-        self.tap("back")                      # retire le « - »
-        self.tap("enter")                     # la cible écrit son champ et se ferme
+                        "the keypad took the focus from the target application")
+        self.tap("back")                      # removes the "-"
+        self.tap("enter")                     # the target writes its field and closes
         self.proc.wait(timeout=10)
         with open(self.out, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "1,7")
 
-    def test_point_decimal_et_methode_touches(self):
+    def test_decimal_point_and_keys_method(self):
         import clicpy
         self.pad.sep_var.set(".")
         self.pad.method_var.set("keys")
@@ -114,12 +114,12 @@ class TestClavier(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_TK and sys.platform == "win32", "Windows + tkinter")
-class TestPositionEtInstanceUnique(unittest.TestCase):
-    def test_position_hors_ecran_corrigee(self):
-        # Position mémorisée pendant une prise en main à distance (grand écran)
+class TestPositionAndSingleInstance(unittest.TestCase):
+    def test_off_screen_position_fixed(self):
+        # Position saved during a remote-control session (large screen)
         import tkinter as tk
         from clicpy import winapi as w
-        from clicpy.clavier import Keypad
+        from clicpy.keypad import Keypad
         root = tk.Tk()
         pad = Keypad(root, {"position": "+5000+3000"},
                      settings_file=os.path.join(tempfile.mkdtemp(), "c.json"))
@@ -132,33 +132,33 @@ class TestPositionEtInstanceUnique(unittest.TestCase):
         finally:
             pad.close()
 
-    def test_relance_ramene_le_clavier(self):
+    def test_relaunch_brings_keypad_back(self):
         from clicpy import winapi as w
         env = {**os.environ, "APPDATA": tempfile.mkdtemp()}
         root_dir = os.path.dirname(HERE)
-        first = subprocess.Popen([sys.executable, "-m", "clicpy", "clavier"],
+        first = subprocess.Popen([sys.executable, "-m", "clicpy", "keypad"],
                                  cwd=root_dir, env=env)
         try:
             deadline = time.monotonic() + 15
             win = None
             while win is None:
-                self.assertLess(time.monotonic(), deadline, "clavier absent")
+                self.assertLess(time.monotonic(), deadline, "keypad missing")
                 time.sleep(0.2)
                 win = next((x for x in w.list_windows()
-                            if x.title == "Pavé" and x.pid == first.pid), None)
-            # Le clavier « disparaît » hors de l'écran
+                            if x.title == "Keypad" and x.pid == first.pid), None)
+            # The keypad "disappears" off-screen
             w.move_window(win.hwnd, 5000, 3000)
             rect = w.wintypes.RECT()
             w.user32.GetWindowRect(win.hwnd, w.ctypes.byref(rect))
             self.assertFalse(w.point_on_screen(rect.left + 20, rect.top + 5))
-            # Relancer : la 2e instance ramène la 1re et s'arrête
-            second = subprocess.run([sys.executable, "-m", "clicpy", "clavier"],
+            # Relaunch: the 2nd instance brings back the 1st and exits
+            second = subprocess.run([sys.executable, "-m", "clicpy", "keypad"],
                                     cwd=root_dir, env=env, timeout=20)
             self.assertEqual(second.returncode, 0)
             w.user32.GetWindowRect(win.hwnd, w.ctypes.byref(rect))
             self.assertTrue(w.point_on_screen(rect.left + 20, rect.top + 5),
                             (rect.left, rect.top))
-            self.assertIsNone(first.poll(), "la 1re instance doit continuer")
+            self.assertIsNone(first.poll(), "the 1st instance must keep running")
         finally:
             first.kill()
 

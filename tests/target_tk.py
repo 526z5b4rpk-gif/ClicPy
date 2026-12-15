@@ -1,14 +1,14 @@
-"""Fenêtre cible pour les tests : un champ texte pré-rempli.
+"""Target window for the tests: a prefilled text field.
 
-Usage : python cible_tk.py <titre> <fichier_sortie> [dialogue]
-Quand on appuie sur Entrée dans le champ, son contenu est écrit (UTF-8) dans
-le fichier de sortie et la fenêtre se ferme.
+Usage: python target_tk.py <title> <output_file> [dialog]
+When Enter is pressed in the field, its content is written (UTF-8) to the
+output file and the window closes.
 """
 import ctypes
 import sys
 import tkinter as tk
 
-try:  # mêmes coordonnées que ClicPy, quelle que soit l'échelle d'affichage
+try:  # same coordinates as ClicPy, whatever the display scale
     ctypes.windll.user32.SetProcessDPIAware()
 except Exception:
     pass
@@ -20,7 +20,7 @@ root.geometry("400x120+200+200")
 root.attributes("-topmost", True)
 entry = tk.Entry(root, font=("Segoe UI", 12))
 entry.place(x=20, y=20, width=360, height=30)
-entry.insert(0, "ancien texte à effacer")
+entry.insert(0, "old text to clear")
 
 
 def done(_event=None):
@@ -31,22 +31,22 @@ def done(_event=None):
 
 entry.bind("<Return>", done)
 
-# Journal des événements reçus (diagnostic des tests) : <sortie>.log
+# Log of received events (test diagnostics): <output>.log
 _log = open(out + ".log", "w", encoding="utf-8")
 for seq in ("<ButtonPress-1>", "<KeyPress>", "<FocusIn>", "<FocusOut>"):
     entry.bind(seq, lambda e, s=seq: _log.write(
         f"{s} keysym={getattr(e, 'keysym', '')} state={e.state} x={e.x} "
-        f"texte={entry.get()!r}\n") or _log.flush(), add="+")
+        f"text={entry.get()!r}\n") or _log.flush(), add="+")
 
-if len(sys.argv) > 3 and sys.argv[3] == "dialogue":
-    # Boîte de dialogue modale : c'est elle qui prendra le premier plan
+if len(sys.argv) > 3 and sys.argv[3] == "dialog":
+    # Modal dialog: it is the one that will take the foreground
     def open_dialog():
         dlg = tk.Toplevel(root)
-        dlg.title(title + " - Dialogue")
+        dlg.title(title + " - Dialog")
         dlg.geometry("250x80+260+240")
         dlg.transient(root)
         dlg.grab_set()
         dlg.focus_force()
     root.after(300, open_dialog)
-root.after(20000, root.destroy)  # garde-fou
+root.after(20000, root.destroy)  # safety net
 root.mainloop()

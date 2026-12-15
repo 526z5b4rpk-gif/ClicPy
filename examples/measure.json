@@ -14,7 +14,7 @@
   "formula": "a / b",
   "format": { "decimals": 6, "decimal_separator": ",", "suffix": "" },
   "target": {
-    "window": "Mon application",
+    "window": "My application",
     "x": 120,
     "y": 80,
     "clear": "ctrl-a",

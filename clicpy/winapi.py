@@ -1,8 +1,8 @@
-"""Accès bas niveau à l'API Win32 via ctypes (aucune dépendance externe).
+"""Low-level access to the Win32 API through ctypes (no external dependency).
 
-Fournit la recherche de fenêtres, la mise au premier plan, et la simulation
-souris / clavier avec ``SendInput`` (y compris la saisie Unicode, pour les
-caractères accentués).
+Provides window lookup, bringing windows to the foreground, and mouse /
+keyboard simulation with ``SendInput`` (including Unicode typing, for
+accented characters).
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
-if sys.platform != "win32":  # pragma: no cover - dépend de l'OS
-    raise ImportError("ClicPy ne fonctionne que sous Windows.")
+if sys.platform != "win32":  # pragma: no cover - depends on the OS
+    raise ImportError("ClicPy only works on Windows.")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -23,12 +23,12 @@ advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 shell32 = ctypes.WinDLL("shell32", use_last_error=True)
 try:
     dwmapi = ctypes.WinDLL("dwmapi")
-except OSError:  # très anciens Windows
+except OSError:  # very old Windows versions
     dwmapi = None
 
 # --------------------------------------------------------------------------
-# DPI : travailler en pixels physiques, sinon les coordonnées sont fausses
-# sur les écrans avec une mise à l'échelle (125 %, 150 %...).
+# DPI: work in physical pixels, otherwise coordinates are wrong on screens
+# with display scaling (125 %, 150 %...).
 # --------------------------------------------------------------------------
 def _enable_dpi_awareness() -> None:
     # Windows 10 (1703+) / 11 : Per-Monitor v2
@@ -54,7 +54,7 @@ def _enable_dpi_awareness() -> None:
 _enable_dpi_awareness()
 
 # --------------------------------------------------------------------------
-# Constantes
+# Constants
 # --------------------------------------------------------------------------
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
@@ -81,9 +81,9 @@ VK_DELETE = 0x2E
 
 VK_INSERT = 0x2D
 VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN = 0x25, 0x26, 0x27, 0x28
-VK_PRIOR, VK_NEXT = 0x21, 0x22  # Page préc. / Page suiv.
+VK_PRIOR, VK_NEXT = 0x21, 0x22  # Page Up / Page Down
 
-# Touches qui nécessitent le drapeau "extended"
+# Keys that need the "extended" flag
 _EXTENDED_KEYS = {VK_DELETE, VK_INSERT, VK_HOME, VK_END, VK_PRIOR, VK_NEXT,
                   VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN}
 
@@ -102,7 +102,7 @@ ULONG_PTR = ctypes.c_size_t
 
 
 # --------------------------------------------------------------------------
-# Structures SendInput
+# SendInput structures
 # --------------------------------------------------------------------------
 class MOUSEINPUT(ctypes.Structure):
     _fields_ = [
@@ -216,10 +216,10 @@ user32.EnumWindows.argtypes = (_WNDENUMPROC, wintypes.LPARAM)
 
 
 # --------------------------------------------------------------------------
-# Fenêtres
+# Windows
 # --------------------------------------------------------------------------
 class ForegroundError(RuntimeError):
-    """La fenêtre n'a pas pu être mise au premier plan."""
+    """The window could not be brought to the foreground."""
 
 
 @dataclass
@@ -264,8 +264,8 @@ def process_name(pid: int) -> str:
 
 
 def is_cloaked(hwnd: int) -> bool:
-    """Fenêtre « visible » mais masquée par Windows 10/11 (appli suspendue,
-    autre bureau virtuel...) : impossible de la mettre au premier plan."""
+    """Window that is "visible" but hidden by Windows 10/11 (suspended app,
+    other virtual desktop...): it cannot be brought to the foreground."""
     if dwmapi is None:
         return False
     val = wintypes.DWORD()
@@ -278,7 +278,7 @@ def is_cloaked(hwnd: int) -> bool:
 
 
 def list_windows(include_hidden: bool = False) -> list[Window]:
-    """Liste les fenêtres visibles ayant un titre (dans l'ordre d'empilement)."""
+    """List visible windows that have a title (in z-order)."""
     windows: list[Window] = []
 
     def _callback(hwnd, _lparam):
@@ -293,8 +293,8 @@ def list_windows(include_hidden: bool = False) -> list[Window]:
 
 
 def _own_console_windows() -> set[int]:
-    """Fenêtre de l'invite de commandes qui lance ClicPy : son titre contient
-    la ligne de commande, donc le titre recherché. Il ne faut pas la viser."""
+    """Command prompt window that runs ClicPy: its title contains the command
+    line, hence the searched title. It must not be targeted."""
     own = set()
     console = kernel32.GetConsoleWindow()
     if console:
@@ -303,10 +303,10 @@ def _own_console_windows() -> set[int]:
 
 
 def find_window(title: str, exact: bool = False) -> Window:
-    """Trouve une fenêtre par son titre (insensible à la casse).
+    """Find a window by its title (case-insensitive).
 
-    Priorité au titre exact, puis au titre qui contient ``title``. La fenêtre
-    de la console qui exécute ClicPy est ignorée.
+    An exact title wins, then a title that contains ``title``. The console
+    window running ClicPy is ignored.
     """
     wanted = title.casefold()
     own = _own_console_windows()
@@ -317,7 +317,7 @@ def find_window(title: str, exact: bool = False) -> Window:
             return win
     if not exact:
         partial = [win for win in candidates if wanted in win.title.casefold()]
-        # Écarte les consoles dont le titre est la commande ClicPy elle-même
+        # Skip consoles whose title is the ClicPy command itself
         if "clicpy" not in wanted:
             partial = [win for win in partial if "clicpy" not in win.title.casefold()]
         if partial:
@@ -327,17 +327,17 @@ def find_window(title: str, exact: bool = False) -> Window:
               if is_cloaked(win.hwnd) and wanted in win.title.casefold()]
     if hidden:
         raise LookupError(
-            f"La fenêtre {hidden[0].title!r} existe mais Windows la masque "
-            "(application en veille ou sur un autre bureau virtuel). "
-            "Affichez-la à l'écran puis réessayez."
+            f"The window {hidden[0].title!r} exists but Windows hides it "
+            "(suspended application or on another virtual desktop). "
+            "Show it on screen and try again."
         )
-    raise LookupError(f"Aucune fenêtre trouvée pour le titre {title!r} "
-                      "(voir : python -m clicpy list)")
+    raise LookupError(f"No window found for the title {title!r} "
+                      "(see: python -m clicpy list)")
 
 
 def same_window_family(a: int, b: int) -> bool:
-    """Vrai si a et b sont la même fenêtre, ou si l'une appartient à l'autre
-    (boîte de dialogue, fenêtre propriétaire cachée Java/Delphi...)."""
+    """True if a and b are the same window, or if one belongs to the other
+    (dialog box, hidden Java/Delphi owner window...)."""
     if not a or not b:
         return False
     if a == b:
@@ -346,13 +346,13 @@ def same_window_family(a: int, b: int) -> bool:
 
 
 def is_target_foreground(hwnd: int) -> bool:
-    """Vrai si la fenêtre active est la cible ou l'une de ses fenêtres liées."""
+    """True if the active window is the target or one of its related windows."""
     return same_window_family(_foreground(), hwnd)
 
 
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
-# GetWindowLongPtrW n'existe qu'en 64 bits ; en 32 bits c'est GetWindowLongW
+# GetWindowLongPtrW only exists in 64-bit; in 32-bit it is GetWindowLongW
 _get_window_long = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
 _set_window_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
 _get_window_long.argtypes = (wintypes.HWND, ctypes.c_int)
@@ -362,8 +362,8 @@ _set_window_long.restype = ctypes.c_ssize_t
 
 
 def set_no_activate(hwnd: int, enable: bool = True) -> None:
-    """Fenêtre « non activable » : cliquer dessus ne retire pas le focus à
-    l'application active (comme le clavier visuel de Windows)."""
+    """"Non-activating" window: clicking it does not take the focus away from
+    the active application (like the Windows on-screen keyboard)."""
     style = _get_window_long(hwnd, GWL_EXSTYLE)
     style = (style | WS_EX_NOACTIVATE) if enable else (style & ~WS_EX_NOACTIVATE)
     _set_window_long(hwnd, GWL_EXSTYLE, style)
@@ -385,12 +385,12 @@ user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctyp
 
 
 def point_on_screen(x: int, y: int) -> bool:
-    """Vrai si le point est sur l'un des écrans actuellement branchés."""
+    """True if the point is on one of the currently connected screens."""
     return bool(user32.MonitorFromPoint(wintypes.POINT(x, y), MONITOR_DEFAULTTONULL))
 
 
 def work_area() -> tuple[int, int, int, int]:
-    """Zone utile de l'écran principal (sans la barre des tâches)."""
+    """Work area of the primary screen (without the taskbar)."""
     rect = wintypes.RECT()
     if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
         return rect.left, rect.top, rect.right, rect.bottom
@@ -406,15 +406,15 @@ def root_window(hwnd: int) -> int:
 
 
 def is_key_down(vk: int) -> bool:
-    """État physique (ou simulé) d'une touche, où que soit le focus."""
+    """Physical (or simulated) state of a key, wherever the focus is."""
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
 def key_state(vk: int) -> tuple[bool, bool]:
-    """(enfoncée maintenant, appuyée depuis la dernière lecture).
+    """(down now, pressed since the last read).
 
-    Le second indicateur rattrape les appuis très brefs survenus entre deux
-    lectures (frappes simulées, appuis rapides).
+    The second flag catches very brief presses that happened between two
+    reads (simulated keystrokes, quick taps).
     """
     state = user32.GetAsyncKeyState(vk)
     return bool(state & 0x8000), bool(state & 1)
@@ -425,7 +425,7 @@ def window_info(hwnd: int) -> Window:
 
 
 def window_at(x: int, y: int) -> int:
-    """Fenêtre principale située sous le point écran (x, y)."""
+    """Top-level window under the screen point (x, y)."""
     child = user32.WindowFromPoint(wintypes.POINT(x, y))
     if not child:
         return 0
@@ -433,9 +433,9 @@ def window_at(x: int, y: int) -> int:
 
 
 def activate_window(hwnd: int, timeout: float = 3.0) -> None:
-    """Restaure la fenêtre si besoin et la met au premier plan."""
+    """Restore the window if needed and bring it to the foreground."""
     if not user32.IsWindow(hwnd):
-        raise LookupError("La fenêtre n'existe plus (fermée entre-temps ?)")
+        raise LookupError("The window no longer exists (closed in the meantime?)")
     check_not_elevated(hwnd)
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, SW_RESTORE)
@@ -443,8 +443,8 @@ def activate_window(hwnd: int, timeout: float = 3.0) -> None:
         return
     step = timeout / 3
 
-    # 1er essai : Windows interdit souvent SetForegroundWindow à un processus
-    # qui n'a pas le focus ; un appui simulé sur Alt lève cette restriction.
+    # 1st attempt: Windows often forbids SetForegroundWindow to a process that
+    # does not have the focus; a simulated Alt press lifts this restriction.
     _send_key_event(VK_MENU, up=False)
     _send_key_event(VK_MENU, up=True)
     user32.BringWindowToTop(hwnd)
@@ -452,7 +452,7 @@ def activate_window(hwnd: int, timeout: float = 3.0) -> None:
     if _wait_foreground(hwnd, step):
         return
 
-    # 2e essai : s'attacher à la file d'entrée de la fenêtre active.
+    # 2nd attempt: attach to the input queue of the active window.
     fg_thread = user32.GetWindowThreadProcessId(_foreground(), None)
     me = kernel32.GetCurrentThreadId()
     attached = fg_thread and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True)
@@ -465,17 +465,17 @@ def activate_window(hwnd: int, timeout: float = 3.0) -> None:
     if _wait_foreground(hwnd, step):
         return
 
-    # 3e essai : la fonction utilisée par Alt+Tab.
+    # 3rd attempt: the function used by Alt+Tab.
     user32.SwitchToThisWindow(hwnd, True)
     if _wait_foreground(hwnd, step):
         return
 
     fg = _foreground()
     raise ForegroundError(
-        "Impossible de mettre la fenêtre au premier plan.\n"
-        f"  Fenêtre visée : {Window(hwnd, get_window_title(hwnd), window_pid(hwnd))}\n"
-        f"  Fenêtre active : "
-        f"{Window(fg, get_window_title(fg), window_pid(fg)) if fg else 'aucune'}"
+        "Cannot bring the window to the foreground.\n"
+        f"  Target window: {Window(hwnd, get_window_title(hwnd), window_pid(hwnd))}\n"
+        f"  Active window: "
+        f"{Window(fg, get_window_title(fg), window_pid(fg)) if fg else 'none'}"
     )
 
 
@@ -493,7 +493,7 @@ def _wait_foreground(hwnd: int, timeout: float) -> bool:
 
 
 # --------------------------------------------------------------------------
-# Droits administrateur (UIPI)
+# Administrator rights (UIPI)
 # --------------------------------------------------------------------------
 def is_current_process_elevated() -> bool:
     try:
@@ -506,11 +506,11 @@ ERROR_ACCESS_DENIED = 5
 
 
 def is_window_elevated(hwnd: int) -> bool | None:
-    """True si le processus de la fenêtre tourne en administrateur.
+    """True if the window's process runs as administrator.
 
-    Un processus non-administrateur n'a pas le droit de lire le jeton d'un
-    processus élevé : un « accès refusé » est donc lui aussi interprété comme
-    « élevé ». Renvoie None si on ne peut pas conclure.
+    A non-administrator process may not read the token of an elevated
+    process, so "access denied" is also read as "elevated". Returns None
+    when no conclusion can be drawn.
     """
     hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, window_pid(hwnd))
     if not hproc:
@@ -534,11 +534,11 @@ def is_window_elevated(hwnd: int) -> bool | None:
 
 
 def check_not_elevated(hwnd: int) -> None:
-    """Lève PermissionError si la cible est en administrateur et pas nous.
+    """Raise PermissionError if the target runs as administrator and we don't.
 
-    Dans ce cas Windows (UIPI) ignore silencieusement les clics et frappes
-    simulés : mieux vaut une erreur claire qu'une saisie qui ne fait rien.
-    Désactivable avec la variable d'environnement CLICPY_SKIP_ADMIN_CHECK=1.
+    In that case Windows (UIPI) silently ignores simulated clicks and
+    keystrokes: a clear error is better than typing that does nothing.
+    Can be disabled with the environment variable CLICPY_SKIP_ADMIN_CHECK=1.
     """
     if os.environ.get("CLICPY_SKIP_ADMIN_CHECK") == "1":
         return
@@ -546,9 +546,9 @@ def check_not_elevated(hwnd: int) -> None:
         return
     if is_window_elevated(hwnd):
         raise PermissionError(
-            "La fenêtre cible est lancée en administrateur : Windows bloque "
-            "les clics et frappes simulés. Relancez ClicPy en administrateur "
-            "(clic droit sur l'invite de commandes > Exécuter en tant qu'administrateur)."
+            "The target window runs as administrator: Windows blocks "
+            "simulated clicks and keystrokes. Run ClicPy as administrator "
+            "(right-click the command prompt > Run as administrator)."
         )
 
 
@@ -574,7 +574,7 @@ def screen_to_client(hwnd: int, x: int, y: int) -> tuple[int, int]:
 
 
 # --------------------------------------------------------------------------
-# Envoi d'événements
+# Sending events
 # --------------------------------------------------------------------------
 def _send(*inputs: INPUT) -> None:
     arr = (INPUT * len(inputs))(*inputs)
@@ -587,13 +587,13 @@ def _send_key_event(vk: int, up: bool) -> None:
     flags = KEYEVENTF_KEYUP if up else 0
     if vk in _EXTENDED_KEYS:
         flags |= KEYEVENTF_EXTENDEDKEY
-    # Le code de scan est lu par certaines applis (jeux, RDP, Citrix...).
+    # The scan code is read by some apps (games, RDP, Citrix...).
     scan = user32.MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) & 0xFF
     _send(INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags)))
 
 
 # --------------------------------------------------------------------------
-# Souris
+# Mouse
 # --------------------------------------------------------------------------
 def get_cursor_pos() -> tuple[int, int]:
     pt = wintypes.POINT()
@@ -608,13 +608,13 @@ def move_mouse(x: int, y: int) -> None:
 
 def mouse_click(x: int, y: int, button: str = "left", clicks: int = 1,
                 interval: float = 0.05) -> None:
-    """Clique aux coordonnées écran (x, y)."""
+    """Click at the screen coordinates (x, y)."""
     if button == "left":
         down, up = MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP
     elif button == "right":
         down, up = MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP
     else:
-        raise ValueError("button doit valoir 'left' ou 'right'")
+        raise ValueError("button must be 'left' or 'right'")
 
     move_mouse(x, y)
     time.sleep(0.02)
@@ -628,7 +628,7 @@ def mouse_click(x: int, y: int, button: str = "left", clicks: int = 1,
 
 
 # --------------------------------------------------------------------------
-# Clavier
+# Keyboard
 # --------------------------------------------------------------------------
 def press_key(vk: int, times: int = 1, interval: float = 0.0) -> None:
     for _ in range(times):
@@ -639,7 +639,7 @@ def press_key(vk: int, times: int = 1, interval: float = 0.0) -> None:
 
 
 def hotkey(*vks: int) -> None:
-    """Appuie sur une combinaison de touches, ex. hotkey(VK_CONTROL, ord('A'))."""
+    """Press a key combination, e.g. hotkey(VK_CONTROL, ord('A'))."""
     for vk in vks:
         _send_key_event(vk, up=False)
     for vk in reversed(vks):
@@ -647,7 +647,7 @@ def hotkey(*vks: int) -> None:
 
 
 def _type_unicode_char(ch: str) -> None:
-    # Un caractère hors BMP (emoji...) = 2 unités UTF-16
+    # A character outside the BMP (emoji...) = 2 UTF-16 units
     data = ch.encode("utf-16-le")
     for i in range(0, len(data), 2):
         unit = int.from_bytes(data[i:i + 2], "little")
@@ -660,9 +660,9 @@ def _type_unicode_char(ch: str) -> None:
 
 
 def type_unicode(text: str, interval: float = 0.0) -> None:
-    """Tape du texte en Unicode (méthode par défaut).
+    """Type text as Unicode (default method).
 
-    Indépendant de la disposition du clavier, accepte tous les caractères.
+    Independent of the keyboard layout, accepts any character.
     """
     for ch in text:
         if ch == "\n":
@@ -676,19 +676,18 @@ def type_unicode(text: str, interval: float = 0.0) -> None:
 
 
 def _target_keyboard_layout() -> int:
-    """Disposition clavier de la fenêtre active (AZERTY, QWERTY...)."""
+    """Keyboard layout of the active window (AZERTY, QWERTY...)."""
     thread = user32.GetWindowThreadProcessId(_foreground(), None)
     return user32.GetKeyboardLayout(thread)
 
 
 def type_keys(text: str, interval: float = 0.0) -> None:
-    """Tape du texte en simulant les vraies touches du clavier.
+    """Type text by simulating the real keyboard keys.
 
-    Pour les applis qui ignorent la saisie Unicode (Java, anciens logiciels,
-    Citrix, bureau à distance...). Utilise la disposition clavier de la fenêtre
-    active (Maj, Ctrl, AltGr gérés). Un caractère qui n'existe pas sur le
-    clavier (ex. « ê » en AZERTY, qui demande une touche morte) est envoyé en
-    Unicode.
+    For apps that ignore Unicode input (Java, old software, Citrix, remote
+    desktop...). Uses the keyboard layout of the active window (Shift, Ctrl,
+    AltGr handled). A character that does not exist on the keyboard (e.g.
+    "ê" on AZERTY, which needs a dead key) is sent as Unicode.
     """
     hkl = _target_keyboard_layout()
     for ch in text:
@@ -715,14 +714,14 @@ def type_keys(text: str, interval: float = 0.0) -> None:
 
 
 # --------------------------------------------------------------------------
-# Presse-papiers
+# Clipboard
 # --------------------------------------------------------------------------
 class _Clipboard:
     def __init__(self, timeout: float = 2.0):
         self.timeout = timeout
 
     def __enter__(self):
-        # Le presse-papiers peut être verrouillé un instant par une autre appli
+        # The clipboard may be locked for a moment by another app
         deadline = time.monotonic() + self.timeout
         while not user32.OpenClipboard(None):
             if time.monotonic() > deadline:
@@ -766,15 +765,15 @@ def set_clipboard_text(text: str) -> None:
 
 
 def paste_text(text: str, restore: bool = True, settle: float = 0.15) -> None:
-    """Colle ``text`` via le presse-papiers (Ctrl+V).
+    """Paste ``text`` through the clipboard (Ctrl+V).
 
-    Le plus rapide pour les longs textes, et fonctionne dans les applis qui
-    refusent la frappe simulée. Le contenu texte précédent du presse-papiers
-    est restauré ensuite si ``restore`` est vrai.
+    The fastest for long texts, and works in apps that refuse simulated
+    typing. The previous text content of the clipboard is restored afterwards
+    if ``restore`` is true.
     """
     previous = get_clipboard_text() if restore else None
     set_clipboard_text(text)
     hotkey(VK_CONTROL, ord("V"))
-    time.sleep(settle)  # laisser l'appli lire le presse-papiers
+    time.sleep(settle)  # let the app read the clipboard
     if restore and previous is not None:
         set_clipboard_text(previous)

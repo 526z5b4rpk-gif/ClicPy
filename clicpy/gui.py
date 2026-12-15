@@ -1,7 +1,7 @@
-"""Interface graphique : affichage continu de deux multimètres et envoi d'une
-mesure (ou du résultat calculé) dans une autre fenêtre avec ClicPy.
+"""Graphical interface: continuous display of two multimeters, and sending
+one measurement (or the computed result) into another window with ClicPy.
 
-Lancement : ``python -m clicpy gui [config.json]``
+Launch: ``python -m clicpy gui [config.json]``
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import instruments as ins
 from .constants import CLEAR_MODES, TYPE_METHODS
 
-FRONT_PANEL = "Face avant"
+FRONT_PANEL = "Front panel"
 FUNCTION_CHOICES = (FRONT_PANEL,) + ins.FUNCTIONS
 UNITS = {"VOLT:DC": "V", "VOLT:AC": "V", "CURR:DC": "A", "CURR:AC": "A",
          "RES": "Ω", "FRES": "Ω", "FREQ": "Hz", "PER": "s", "TEMP": "°C",
@@ -41,21 +41,21 @@ DEFAULT_SETTINGS = {
 
 
 def settings_path() -> str:
-    """Fichier où l'interface mémorise ses réglages entre deux lancements."""
+    """File where the GUI remembers its settings between two launches."""
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
     return os.path.join(base, "ClicPy", "interface.json")
 
 
 # --------------------------------------------------------------------------
-# Lecture en continu (fil d'exécution séparé de l'interface)
+# Continuous reading (thread separate from the GUI)
 # --------------------------------------------------------------------------
 class MeasureWorker(threading.Thread):
-    """Connecte les appareils puis les lit en boucle ; envoie les résultats
-    à l'interface par une file (Tkinter n'est pas utilisable hors du fil
-    principal)."""
+    """Connect the instruments then read them in a loop; send the results to
+    the GUI through a queue (Tkinter cannot be used outside the main
+    thread)."""
 
     def __init__(self, configs, backend: str, interval: float, out: queue.Queue):
-        super().__init__(daemon=True, name="mesure")
+        super().__init__(daemon=True, name="measure")
         self.configs = configs
         self.backend = backend
         self.interval = interval
@@ -65,11 +65,11 @@ class MeasureWorker(threading.Thread):
     def stop(self) -> None:
         self.stop_event.set()
 
-    RETRY_SECONDS = 5  # nouvelle tentative pour un appareil absent
+    RETRY_SECONDS = 5  # retry delay for a missing instrument
 
     def run(self) -> None:
         try:
-            # partial : un appareil absent n'empêche pas d'afficher l'autre
+            # partial: a missing instrument does not prevent showing the other
             bench = ins.Bench(self.configs, self.backend, partial=True).__enter__()
         except (ins.InstrumentError, ins.ConfigError) as exc:
             self.out.put(("connect_error", str(exc)))
@@ -83,13 +83,13 @@ class MeasureWorker(threading.Thread):
             retry = None
             while not self.stop_event.is_set():
                 start = time.monotonic()
-                # Nouvel essai en arrière-plan : un appareil éteint peut mettre
-                # plusieurs secondes à échouer, sans figer la mesure des autres.
+                # Retry in the background: an instrument that is off may take
+                # several seconds to fail, without freezing the others.
                 if (bench.failed and start - last_retry >= self.RETRY_SECONDS
                         and (retry is None or not retry.is_alive())):
                     last_retry = start
                     retry = threading.Thread(target=bench.reconnect_failed, daemon=True,
-                                             name="reconnexion")
+                                             name="reconnect")
                     retry.start()
                 back = set(bench.instruments) - known
                 if back:
@@ -104,8 +104,8 @@ class MeasureWorker(threading.Thread):
                     self.stop_event.wait(remaining)
             if retry is not None:
                 retry.join(timeout=max(c.timeout_ms for c in self.configs) / 1000 + 2)
-        except Exception as exc:  # ne jamais laisser le fil mourir en silence
-            self.out.put(("connect_error", f"Erreur inattendue : {exc}"))
+        except Exception as exc:  # never let the thread die silently
+            self.out.put(("connect_error", f"Unexpected error: {exc}"))
         finally:
             bench.__exit__(None, None, None)
             self.out.put(("stopped",))
@@ -125,7 +125,7 @@ class App:
         self.sending = False
         self.capturing = False
         self.backend = ""
-        self._extra: dict[str, dict] = {}     # options avancées (range, nplc...)
+        self._extra: dict[str, dict] = {}     # advanced options (range, nplc...)
         self._fmt_extra: dict = {}
         self._ui: dict = {}
 
@@ -133,7 +133,7 @@ class App:
         root.resizable(False, False)
         self._build()
         self.load_settings(settings or DEFAULT_SETTINGS)
-        # Réglages repliés dès que les appareils sont configurés
+        # Settings collapsed once the instruments are configured
         configured = settings is not None and any(
             v.get().strip() for v in self.resource_vars.values())
         self.toggle_settings(show=not configured or self._ui.get("settings_open", False))
@@ -143,8 +143,8 @@ class App:
 
     # ------------------------------------------------------------------ UI
     def _build(self) -> None:
-        """Une seule colonne étroite : les valeurs en haut (un clic = envoi),
-        les réglages repliables en dessous."""
+        """A single narrow column: the values at the top (one click = send),
+        the collapsible settings below."""
         root = self.root
         style = ttk.Style(root)
         style.configure("Value.TButton", font=("Segoe UI", 15, "bold"), padding=(4, 2))
@@ -154,25 +154,25 @@ class App:
         style.configure("Small.TLabel", foreground="#555555", font=("Segoe UI", 8))
         style.configure("Error.TLabel", foreground="#b00020", font=("Segoe UI", 8))
         style.configure("Tool.TButton", padding=(2, 1))
-        width = 13  # largeur des valeurs, en caractères (police 15 pt)
-        wrap = 210  # largeur des messages, en pixels
+        width = 13  # width of the values, in characters (15 pt font)
+        wrap = 210  # width of the messages, in pixels
 
         main = ttk.Frame(root, padding=(6, 4, 6, 6))
         main.grid(sticky="nsew")
         root.columnconfigure(0, weight=1)
         main.columnconfigure(0, weight=1)
 
-        # --- Barre d'outils : démarrer / arrêter, réglages
+        # --- Toolbar: start / stop, settings
         bar = ttk.Frame(main)
         bar.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         bar.columnconfigure(0, weight=1)
-        self.run_button = ttk.Button(bar, text="▶ Démarrer", command=self.toggle_run)
+        self.run_button = ttk.Button(bar, text="▶ Start", command=self.toggle_run)
         self.run_button.grid(row=0, column=0, sticky="ew")
         self.settings_button = ttk.Button(bar, text="⚙", width=3, style="Tool.TButton",
                                           command=self.toggle_settings)
         self.settings_button.grid(row=0, column=1, padx=(4, 0))
 
-        # --- Valeurs : cliquer sur une valeur l'envoie
+        # --- Values: clicking a value sends it
         self.value_labels, self.error_labels, self.idn_labels = {}, {}, {}
         titles = {"a": "A", "b": "B", "result": "A / B"}
         self._captions = {}
@@ -194,14 +194,14 @@ class App:
             err = ttk.Label(block, text="", style="Error.TLabel", wraplength=wrap)
             err.grid(row=2, column=0, columnspan=2, sticky="w")
             self.value_labels[key], self.error_labels[key] = btn, err
-        # Les valeurs sont elles-mêmes les boutons d'envoi
+        # The values are themselves the send buttons
         self.send_buttons = self.value_labels
 
-        self.status = ttk.Label(main, text="Cliquez sur une valeur pour l'envoyer.",
+        self.status = ttk.Label(main, text="Click a value to send it.",
                                 style="Small.TLabel", wraplength=wrap)
         self.status.grid(row=4, column=0, sticky="w", pady=(4, 0))
 
-        # --- Réglages (repliables) : libellé à gauche, champ à droite
+        # --- Settings (collapsible): label on the left, field on the right
         sf = self.settings_frame = ttk.Frame(main)
         sf.grid(row=5, column=0, sticky="ew", pady=(4, 0))
         sf.columnconfigure(1, weight=1)
@@ -224,7 +224,7 @@ class App:
             return w
 
         def pair(left_text, left, right_text, right):
-            """Deux petits champs sur la même ligne."""
+            """Two small fields on the same line."""
             def factory(parent):
                 f = ttk.Frame(parent)
                 left(f).pack(side="left")
@@ -238,7 +238,7 @@ class App:
                                           state="readonly", width=width or 12)
 
         self.resource_vars, self.function_vars = {}, {}
-        section("Appareils (adresse VISA, fonction)")
+        section("Instruments (VISA address, function)")
         for name in NAMES:
             var, fvar = tk.StringVar(), tk.StringVar(value=FRONT_PANEL)
             row(name.upper(), lambda p, v=var: ttk.Entry(p, textvariable=v, width=24))
@@ -246,66 +246,66 @@ class App:
             fvar.trace_add("write", lambda *_: self._refresh_values())
             self.resource_vars[name], self.function_vars[name] = var, fvar
 
-        section("Calcul")
+        section("Calculation")
         self.formula_var = tk.StringVar()
-        row("Formule", lambda p: ttk.Entry(p, textvariable=self.formula_var, width=12))
+        row("Formula", lambda p: ttk.Entry(p, textvariable=self.formula_var, width=12))
         self.decimals_var, self.separator_var = tk.StringVar(), tk.StringVar()
-        pair("Décimales", lambda p: ttk.Spinbox(p, textvariable=self.decimals_var,
+        pair("Decimals", lambda p: ttk.Spinbox(p, textvariable=self.decimals_var,
                                                 from_=0, to=12, width=3),
-             "Sép.", combo(self.separator_var, (",", "."), width=2))
+             "Sep.", combo(self.separator_var, (",", "."), width=2))
         self.interval_var = tk.StringVar()
-        row("Intervalle (s)", lambda p: ttk.Spinbox(p, textvariable=self.interval_var,
+        row("Interval (s)", lambda p: ttk.Spinbox(p, textvariable=self.interval_var,
                                                     from_=0.1, to=3600, increment=0.5,
                                                     width=5))
         for var in (self.formula_var, self.decimals_var, self.separator_var):
             var.trace_add("write", lambda *_: self._refresh_values())
 
-        section("Champ où envoyer")
+        section("Field to send to")
         self.window_var = tk.StringVar()
-        row("Fenêtre", lambda p: ttk.Entry(p, textvariable=self.window_var, width=12))
+        row("Window", lambda p: ttk.Entry(p, textvariable=self.window_var, width=12))
         self.x_var, self.y_var = tk.StringVar(), tk.StringVar()
         pair("X", lambda p: ttk.Entry(p, textvariable=self.x_var, width=5),
              "Y", lambda p: ttk.Entry(p, textvariable=self.y_var, width=5))
-        self.capture_button = ttk.Button(sf, text="Relever (survol + Ctrl)",
+        self.capture_button = ttk.Button(sf, text="Capture (hover + Ctrl)",
                                          command=self.capture)
         self.capture_button.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(2, 1))
         r += 1
         self.clear_var, self.method_var = tk.StringVar(), tk.StringVar()
-        row("Effacement", combo(self.clear_var, CLEAR_MODES))
-        row("Saisie", combo(self.method_var, TYPE_METHODS))
+        row("Clear", combo(self.clear_var, CLEAR_MODES))
+        row("Typing", combo(self.method_var, TYPE_METHODS))
         self.enter_var, self.tab_var = tk.BooleanVar(), tk.BooleanVar()
 
         def checks(parent):
             f = ttk.Frame(parent)
-            ttk.Checkbutton(f, text="Entrée", variable=self.enter_var).pack(side="left")
+            ttk.Checkbutton(f, text="Enter", variable=self.enter_var).pack(side="left")
             ttk.Checkbutton(f, text="Tab", variable=self.tab_var).pack(side="left", padx=(8, 0))
             return f
-        row("Après", checks)
+        row("After", checks)
 
         ttk.Separator(sf).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(5, 1))
         r += 1
         self.topmost_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(sf, text="Toujours au premier plan", variable=self.topmost_var,
+        ttk.Checkbutton(sf, text="Always on top", variable=self.topmost_var,
                         command=self._apply_topmost).grid(row=r, column=0, columnspan=2,
                                                           sticky="w")
         r += 1
         f = ttk.Frame(sf)
         f.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(3, 0))
         f.columnconfigure((0, 1), weight=1)
-        ttk.Button(f, text="Ouvrir…", command=self.open_file).grid(row=0, column=0, sticky="ew")
-        ttk.Button(f, text="Enregistrer…", command=self.save_file).grid(
+        ttk.Button(f, text="Open…", command=self.open_file).grid(row=0, column=0, sticky="ew")
+        ttk.Button(f, text="Save…", command=self.save_file).grid(
             row=0, column=1, sticky="ew", padx=(4, 0))
         self.settings_visible = True
 
     def toggle_settings(self, show: bool | None = None) -> None:
-        """Affiche ou masque les réglages ; la fenêtre se réduit d'autant."""
+        """Show or hide the settings; the window shrinks accordingly."""
         show = (not self.settings_visible) if show is None else show
         if show:
             self.settings_frame.grid()
         else:
             self.settings_frame.grid_remove()
         self.settings_visible = show
-        self.root.geometry("")  # laisse la fenêtre reprendre sa taille minimale
+        self.root.geometry("")  # let the window go back to its minimal size
 
     def toggle_run(self) -> None:
         if self.worker is None:
@@ -316,7 +316,7 @@ class App:
     def _apply_topmost(self) -> None:
         self.root.attributes("-topmost", bool(self.topmost_var.get()))
 
-    # ------------------------------------------------------------ réglages
+    # ------------------------------------------------------------ settings
     def load_settings(self, data: dict) -> None:
         merged = json.loads(json.dumps(DEFAULT_SETTINGS))
         for key, value in data.items():
@@ -334,7 +334,7 @@ class App:
                 inst = {"resource": inst}
             self.resource_vars[name].set(inst.get("resource", ""))
             self.function_vars[name].set(inst.get("function") or FRONT_PANEL)
-            # options avancées du fichier (range, nplc, setup...) conservées
+            # advanced options from the file (range, nplc, setup...) are kept
             self._extra[name] = {k: v for k, v in inst.items()
                                  if k not in ("resource", "function")}
         self.formula_var.set(merged["formula"])
@@ -394,28 +394,28 @@ class App:
         try:
             with open(path, encoding="utf-8-sig") as fh:
                 self.load_settings(json.load(fh))
-            self.set_status(f"Réglages chargés : {path}")
+            self.set_status(f"Settings loaded: {path}")
         except (OSError, ValueError) as exc:
-            messagebox.showerror("ClicPy", f"Impossible de lire {path} :\n{exc}")
+            messagebox.showerror("ClicPy", f"Cannot read {path}:\n{exc}")
 
     def save_file(self) -> None:
         path = filedialog.asksaveasfilename(defaultextension=".json",
                                             filetypes=[("Configuration", "*.json")])
         if path:
             self._write_settings(path)
-            self.set_status(f"Réglages enregistrés : {path}")
+            self.set_status(f"Settings saved: {path}")
 
     def _write_settings(self, path: str) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(self.current_settings(), fh, ensure_ascii=False, indent=2)
 
-    # -------------------------------------------------------------- mesure
+    # --------------------------------------------------------- measurement
     def start(self) -> None:
         settings = self.current_settings()
         active = {n: i for n, i in settings["instruments"].items() if i["resource"]}
         if not active:
-            self.set_status("Indiquez au moins une adresse VISA.", error=True)
+            self.set_status("Enter at least one VISA address.", error=True)
             return
         settings["instruments"] = active
         settings.pop("target")
@@ -430,35 +430,35 @@ class App:
             self.error_labels[key].configure(text="")
         self._refresh_values()
         for name in NAMES:
-            self.idn_labels[name].configure(text="connexion..." if name in active else "")
+            self.idn_labels[name].configure(text="connecting..." if name in active else "")
         self.worker = MeasureWorker(config.instruments, config.backend,
                                     max(config.interval, 0.05), self.events)
         self.worker.start()
-        self.run_button.configure(text="■ Arrêter")
-        self.set_status("Connexion aux appareils...")
+        self.run_button.configure(text="■ Stop")
+        self.set_status("Connecting to the instruments...")
 
     def stop(self) -> None:
         if self.worker:
             self.worker.stop()
             self.run_button.configure(state="disabled")
-            self.set_status("Arrêt en cours...")
+            self.set_status("Stopping...")
 
-    # --------------------------------------------------------------- envoi
+    # ---------------------------------------------------------------- send
     def send(self, key: str) -> None:
         if self.sending:
             return
         value = self.latest.get(key)
         if value is None:
-            self.set_status("Aucune valeur valide à envoyer.", error=True)
+            self.set_status("No valid value to send.", error=True)
             return
         text = ins.format_value(value, self._format())
         target = self.current_settings()["target"]
         if sys.platform != "win32":
-            self.set_status("L'envoi vers une fenêtre nécessite Windows.", error=True)
+            self.set_status("Sending to a window requires Windows.", error=True)
             return
         self.sending = True
         self._update_buttons()
-        self.set_status(f"Envoi de {text}...")
+        self.set_status(f"Sending {text}...")
         window = target.pop("window") or None
         x, y = target.pop("x"), target.pop("y")
 
@@ -467,29 +467,29 @@ class App:
                 from .core import fill_field
                 fill_field(window, x, y, text, **target)
                 self.events.put(("sent", key, text))
-            except Exception as exc:  # message affiché dans l'interface
+            except Exception as exc:  # message shown in the GUI
                 self.events.put(("send_error", str(exc)))
 
-        threading.Thread(target=job, daemon=True, name="envoi").start()
+        threading.Thread(target=job, daemon=True, name="send").start()
 
     def capture(self) -> None:
         if self.capturing or sys.platform != "win32":
             if sys.platform != "win32":
-                self.set_status("Le relevé du champ nécessite Windows.", error=True)
+                self.set_status("Capturing the field requires Windows.", error=True)
             return
         self.capturing = True
         self.capture_button.configure(state="disabled")
-        self.set_status("Survolez le champ cible avec la souris puis appuyez sur Ctrl "
-                        "(Échap pour annuler).")
+        self.set_status("Hover over the target field with the mouse, then press Ctrl "
+                        "(Esc to cancel).")
 
         def job():
             from .capture import capture_points
             points = capture_points(count=1)
             self.events.put(("captured", points[0] if points else None))
 
-        threading.Thread(target=job, daemon=True, name="releve").start()
+        threading.Thread(target=job, daemon=True, name="capture").start()
 
-    # ----------------------------------------------------- boucle d'événements
+    # ---------------------------------------------------------- event loop
     def _poll(self) -> None:
         try:
             while True:
@@ -508,15 +508,15 @@ class App:
                 self.error_labels[name].configure(text="")
             failed = event[2] if len(event) > 2 else {}
             for name, message in failed.items():
-                self.idn_labels[name].configure(text="non connecté")
+                self.idn_labels[name].configure(text="not connected")
                 self.error_labels[name].configure(text=message)
             if failed and len(failed) < len(self.resource_vars):
                 missing = ", ".join(n.upper() for n in failed)
-                self.set_status(f"{missing} absent : nouvel essai toutes les "
-                                f"{MeasureWorker.RETRY_SECONDS} s. Cliquez sur une "
-                                "valeur pour l'envoyer.")
+                self.set_status(f"{missing} missing: retrying every "
+                                f"{MeasureWorker.RETRY_SECONDS} s. Click a value "
+                                "to send it.")
             else:
-                self.set_status("Cliquez sur une valeur pour l'envoyer.")
+                self.set_status("Click a value to send it.")
         elif kind == "connect_error":
             self.set_status(event[1], error=True)
         elif kind == "values":
@@ -531,17 +531,17 @@ class App:
             self._refresh_values()
         elif kind == "stopped":
             self.worker = None
-            self.run_button.configure(text="▶ Démarrer", state="normal")
+            self.run_button.configure(text="▶ Start", state="normal")
             for name in NAMES:
                 self.idn_labels[name].configure(text="")
             self.latest = {k: None for k in KEYS}
             self._refresh_values()
-            if not self.status.cget("text").startswith("Erreur"):
-                self.set_status("Mesure arrêtée.")
+            if not self.status.cget("text").startswith("Error"):
+                self.set_status("Measurement stopped.")
         elif kind == "sent":
             self.sending = False
-            names = {"a": "A", "b": "B", "result": "Résultat"}
-            self.set_status(f"{names[event[1]]} envoyé : {event[2]} "
+            names = {"a": "A", "b": "B", "result": "Result"}
+            self.set_status(f"{names[event[1]]} sent: {event[2]} "
                             f"({time.strftime('%H:%M:%S')})")
             self._update_buttons()
         elif kind == "send_error":
@@ -553,17 +553,17 @@ class App:
             self.capture_button.configure(state="normal")
             point = event[1]
             if point is None:
-                self.set_status("Relevé annulé.")
+                self.set_status("Capture cancelled.")
             else:
                 self.window_var.set(point.window)
                 self.x_var.set(str(point.x))
                 self.y_var.set(str(point.y))
-                self.set_status(f"Champ relevé : {point.window!r}, x={point.x}, y={point.y}")
+                self.set_status(f"Field captured: {point.window!r}, x={point.x}, y={point.y}")
             self._apply_topmost()
             self.root.lift()
 
     def _refresh_values(self) -> None:
-        """Recalcule le résultat et met à jour l'affichage."""
+        """Recompute the result and refresh the display."""
         fmt = self._format()
         self._captions["result"].configure(text=self.formula_var.get().strip() or "a / b")
         values = {n: self.latest[n] for n in NAMES if self.latest[n] is not None}
@@ -573,9 +573,9 @@ class App:
             try:
                 result = ins.evaluate(formula, values)
             except ZeroDivisionError:
-                error = "Division par zéro"
+                error = "Division by zero"
             except ins.ConfigError as exc:
-                # une variable manque (appareil en erreur) ou formule invalide
+                # a variable is missing (instrument in error) or invalid formula
                 missing = [n for n in NAMES if n not in values and n in formula]
                 error = "" if missing else str(exc)
         self.latest["result"] = result
@@ -598,8 +598,8 @@ class App:
             btn.configure(state="normal" if ok else "disabled")
 
     def set_status(self, text: str, error: bool = False) -> None:
-        if error and not text.startswith("Erreur"):
-            text = f"Erreur : {text}"
+        if error and not text.startswith("Error"):
+            text = f"Error: {text}"
         self.status.configure(text=text, style="Error.TLabel" if error else "Small.TLabel")
 
     def close(self) -> None:
@@ -617,7 +617,7 @@ class App:
 
 
 def short_model(idn: str) -> str:
-    """« KEITHLEY INSTRUMENTS,MODEL DMM6500,... » -> « Keithley DMM6500 »."""
+    """'KEITHLEY INSTRUMENTS,MODEL DMM6500,...' -> 'Keithley DMM6500'."""
     parts = [p.strip() for p in idn.split(",")]
     if len(parts) < 2:
         return idn[:24]
@@ -648,7 +648,7 @@ def main(config_path: str | None = None) -> int:
             with open(path, encoding="utf-8-sig") as fh:
                 settings = json.load(fh)
         except (OSError, ValueError) as exc:
-            print(f"Réglages ignorés ({path}) : {exc}", file=sys.stderr)
+            print(f"Settings ignored ({path}): {exc}", file=sys.stderr)
     root = tk.Tk()
     App(root, settings, settings_file=None)
     root.mainloop()

@@ -1,4 +1,4 @@
-name: Tests Windows
+name: Windows tests
 
 on:
   push:
@@ -24,9 +24,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           architecture: ${{ matrix.arch }}
-      - name: Dépendances de test (VISA simulé)
+      - name: Test dependencies (simulated VISA)
         run: python -m pip install pyvisa pyvisa-py pyvisa-sim
-      - name: Diagnostic
+      - name: Diagnostics
         run: python -m clicpy info
       - name: Tests
         run: python -m unittest discover -s tests -v

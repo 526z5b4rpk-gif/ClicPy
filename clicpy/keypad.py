@@ -1,18 +1,18 @@
-"""Clavier numérique virtuel, tactile, le plus petit possible.
+"""Virtual numeric touch keypad, as small as possible.
 
-Touchez le champ dans l'application, puis les touches : les chiffres arrivent
-directement dans ce champ. La fenêtre du clavier ne prend jamais le focus
-(comme le clavier visuel de Windows).
+Tap the field in the application, then the keys: the digits go straight into
+that field. The keypad window never takes the focus (like the Windows
+on-screen keyboard).
 
     7 8 9 ⌫
-    4 5 6 C        ⌫ : effacer un caractère (maintenir pour répéter)
-    1 2 3 ⏎        C : effacer tout le champ
-    0 , −          ⏎ : Entrée
+    4 5 6 C        ⌫ : delete one character (hold to repeat)
+    1 2 3 ⏎        C : clear the whole field
+    0 , −          ⏎ : Enter
 
-Appui long ou clic droit : séparateur décimal, taille, méthode de saisie,
-premier plan, quitter.
+Long press or right-click: decimal separator, size, typing method, always on
+top, quit.
 
-Lancement : ``python -m clicpy clavier``
+Launch: ``python -m clicpy keypad``
 """
 
 from __future__ import annotations
@@ -30,18 +30,18 @@ if WINDOWS:
     from . import winapi as w
     from .core import clear_field, write
 
-SIZES = {"petite": 40, "moyenne": 52, "grande": 68}  # côté d'une touche, en pixels
-DEFAULTS = {"separator": ",", "size": "moyenne", "method": "unicode", "topmost": True,
+SIZES = {"small": 40, "medium": 52, "large": 68}  # side of a key, in pixels
+DEFAULTS = {"separator": ",", "size": "medium", "method": "unicode", "topmost": True,
             "position": None}
 
-# (texte affiché, action, ligne, colonne, hauteur en lignes)
+# (label, action, row, column, height in rows)
 LAYOUT = [
     ("7", "7", 0, 0, 1), ("8", "8", 0, 1, 1), ("9", "9", 0, 2, 1), ("⌫", "back", 0, 3, 1),
     ("4", "4", 1, 0, 1), ("5", "5", 1, 1, 1), ("6", "6", 1, 2, 1), ("C", "clear", 1, 3, 1),
     ("1", "1", 2, 0, 1), ("2", "2", 2, 1, 1), ("3", "3", 2, 2, 1), ("⏎", "enter", 2, 3, 2),
     ("0", "0", 3, 0, 1), (",", "sep", 3, 1, 1), ("−", "-", 3, 2, 1),
 ]
-COLORS = {  # fond, fond appuyé, texte
+COLORS = {  # background, pressed background, text
     "digit": ("#f4f4f4", "#d0d0d0", "#111111"),
     "func": ("#dcdcdc", "#b8b8b8", "#111111"),
     "clear": ("#f3d6d6", "#e0b0b0", "#8a1010"),
@@ -51,7 +51,7 @@ COLORS = {  # fond, fond appuyé, texte
 
 def settings_path() -> str:
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "ClicPy", "clavier.json")
+    return os.path.join(base, "ClicPy", "keypad.json")
 
 
 class Keypad:
@@ -61,19 +61,19 @@ class Keypad:
         self.settings_file = settings_file
         self.cfg = {**DEFAULTS, **(settings or {})}
         self.hwnd = 0
-        self.last_target = 0        # dernière fenêtre active hors clavier
+        self.last_target = 0        # last active window other than the keypad
         self.buttons: dict[str, tk.Button] = {}
-        self.sent: list[str] = []   # journal des actions (diagnostic / tests)
+        self.sent: list[str] = []   # log of actions (diagnostics / tests)
         self._error = ""
-        self.fallbacks = 0          # fois où le filet de sécurité a servi
+        self.fallbacks = 0          # times the safety net was used
 
-        root.title("Pavé")
+        root.title("Keypad")
         root.resizable(False, False)
-        # Masqué pendant la construction : sous Windows, une fenêtre déjà
-        # affichée garde sa position automatique (« en cascade »)
+        # Hidden while being built: on Windows, a window that is already
+        # shown keeps its automatic ("cascade") position
         root.withdraw()
         if WINDOWS:
-            # Barre de titre fine, pas d'icône dans la barre des tâches
+            # Thin title bar, no taskbar icon
             root.attributes("-toolwindow", True)
         self.frame = tk.Frame(root, bg="#9a9a9a", bd=1)
         self.frame.pack()
@@ -83,15 +83,15 @@ class Keypad:
         self._place(self.cfg.get("position"))
         root.deiconify()
         self._apply_window_styles()
-        # Réappliqué quand la fenêtre s'affiche réellement
+        # Reapplied when the window is actually shown
         root.bind("<Map>", lambda e: self._apply_no_activate() if e.widget is root else None)
         self._poll_id = root.after(150, self._track_target)
 
-    # ------------------------------------------------------------- touches
+    # ---------------------------------------------------------------- keys
     def _build_keys(self) -> None:
         for child in self.frame.winfo_children():
             child.destroy()
-        size = SIZES.get(self.cfg["size"], SIZES["moyenne"])
+        size = SIZES.get(self.cfg["size"], SIZES["medium"])
         font = ("Segoe UI", max(10, size * 2 // 5), "bold")
         for col in range(4):
             self.frame.grid_columnconfigure(col, minsize=size, uniform="k")
@@ -106,9 +106,9 @@ class Keypad:
             btn = tk.Button(self.frame, text=text, font=font, bg=bg, fg=fg,
                             activebackground=active, activeforeground=fg,
                             relief="flat", bd=0, highlightthickness=0, takefocus=0,
-                            width=1, height=1, padx=0, pady=0,  # taille fixée par la grille
+                            width=1, height=1, padx=0, pady=0,  # size set by the grid
                             command=lambda a=action: self.press(a))
-            if action == "back":  # maintenir ⌫ efface en continu
+            if action == "back":  # holding ⌫ keeps deleting
                 btn.configure(repeatdelay=450, repeatinterval=70)
             btn.grid(row=row, column=col, rowspan=span, sticky="nsew", padx=1, pady=1)
             btn.bind("<Button-3>", self._show_menu)
@@ -122,7 +122,7 @@ class Keypad:
         self.method_var = tk.StringVar(value=self.cfg["method"])
         self.topmost_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
         sep = tk.Menu(m, tearoff=0)
-        for value, label in ((",", "Virgule ( , )"), (".", "Point ( . )")):
+        for value, label in ((",", "Comma ( , )"), (".", "Dot ( . )")):
             sep.add_radiobutton(label=label, value=value, variable=self.sep_var,
                                 command=self._options_changed)
         size = tk.Menu(m, tearoff=0)
@@ -130,17 +130,17 @@ class Keypad:
             size.add_radiobutton(label=value.capitalize(), value=value,
                                  variable=self.size_var, command=self._options_changed)
         method = tk.Menu(m, tearoff=0)
-        method.add_radiobutton(label="Unicode (recommandé)", value="unicode",
+        method.add_radiobutton(label="Unicode (recommended)", value="unicode",
                                variable=self.method_var, command=self._options_changed)
-        method.add_radiobutton(label="Touches du clavier", value="keys",
+        method.add_radiobutton(label="Keyboard keys", value="keys",
                                variable=self.method_var, command=self._options_changed)
-        m.add_cascade(label="Séparateur décimal", menu=sep)
-        m.add_cascade(label="Taille des touches", menu=size)
-        m.add_cascade(label="Méthode de saisie", menu=method)
-        m.add_checkbutton(label="Toujours au premier plan", variable=self.topmost_var,
+        m.add_cascade(label="Decimal separator", menu=sep)
+        m.add_cascade(label="Key size", menu=size)
+        m.add_cascade(label="Typing method", menu=method)
+        m.add_checkbutton(label="Always on top", variable=self.topmost_var,
                           command=self._options_changed)
         m.add_separator()
-        m.add_command(label="Quitter", command=self.close)
+        m.add_command(label="Quit", command=self.close)
 
     def _show_menu(self, event) -> None:
         self.menu.tk_popup(event.x_root, event.y_root)
@@ -156,9 +156,9 @@ class Keypad:
         self._apply_window_styles()
         self._save()
 
-    # --------------------------------------------------------------- envoi
+    # ---------------------------------------------------------------- send
     def press(self, action: str) -> None:
-        """Envoie la touche à l'application qui a le focus."""
+        """Send the key to the application that has the focus."""
         self.sent.append(action)
         if not WINDOWS:
             return
@@ -173,19 +173,19 @@ class Keypad:
             else:
                 char = self.cfg["separator"] if action == "sep" else action
                 write(char, method=self.cfg["method"])
-            self.root.title("Pavé")
-        except Exception as exc:  # affiché dans la barre de titre
-            self.root.title("Pavé – erreur")
+            self.root.title("Keypad")
+        except Exception as exc:  # shown in the title bar
+            self.root.title("Keypad – error")
             self._error = str(exc)
 
     def _ensure_target_active(self) -> None:
-        """Filet de sécurité : si le clavier a quand même pris le focus,
-        rendre la main à la dernière application utilisée.
+        """Safety net: if the keypad took the focus anyway, give it back to
+        the last application used.
 
-        Sans simuler Alt (comme activate_window) : dans l'application cible,
-        un appui sur Alt ouvrirait le menu système, qui avalerait la touche
-        suivante. Ici, c'est inutile : la fenêtre active (le clavier) a le
-        droit de passer le premier plan à une autre."""
+        Without simulating Alt (as activate_window does): in the target
+        application, an Alt press would open the system menu, which would
+        swallow the next key. It is not needed here: the active window (the
+        keypad) is allowed to hand the foreground to another one."""
         fg = w.user32.GetForegroundWindow() or 0
         if fg and w.root_window(fg) == self.hwnd and self.last_target:
             self.fallbacks += 1
@@ -197,18 +197,18 @@ class Keypad:
             fg = w.user32.GetForegroundWindow() or 0
             if fg and w.root_window(fg) != self.hwnd:
                 self.last_target = fg
-            # Tk peut réécrire le style étendu (affichage, changement d'attribut)
+            # Tk may rewrite the extended style (showing, attribute change)
             if self.hwnd and not w.is_no_activate(self.hwnd):
                 w.set_no_activate(self.hwnd, True)
         self._poll_id = self.root.after(150, self._track_target)
 
-    # ------------------------------------------------------------- fenêtre
+    # -------------------------------------------------------------- window
     def _place(self, position: str | None) -> None:
-        """Place le clavier à la position mémorisée, si elle est visible sur
-        les écrans actuels ; sinon en bas à droite de l'écran principal.
+        """Place the keypad at the saved position, if it is visible on the
+        current screens; otherwise at the bottom right of the primary screen.
 
-        (Une position mémorisée lors d'une prise en main à distance, ou avec
-        un écran débranché depuis, peut être hors de l'écran.)"""
+        (A position saved during a remote-control session, or with a screen
+        that has since been unplugged, may be off-screen.)"""
         self.root.update_idletasks()
         width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         m = re.match(r"^\+?(-?\d+)\+(-?\d+)$", str(position or "").strip())
@@ -223,7 +223,7 @@ class Keypad:
     def _visible(x: int, y: int, width: int, height: int) -> bool:
         if not WINDOWS:
             return True
-        # la barre de titre (pour pouvoir le déplacer) et le centre doivent être visibles
+        # the title bar (to be able to move it) and the centre must be visible
         return (w.point_on_screen(x + 20, y + 5)
                 and w.point_on_screen(x + width // 2, y + height // 2))
 
@@ -235,7 +235,7 @@ class Keypad:
         if WINDOWS:
             self.root.update_idletasks()
             self.hwnd = w.root_window(self.root.winfo_id())
-            # En dernier : Tk peut réécrire le style étendu en changeant d'attributs
+            # Last: Tk may rewrite the extended style when attributes change
             w.set_no_activate(self.hwnd, True)
 
     def _save(self) -> None:
@@ -259,7 +259,7 @@ class Keypad:
 
 
 def default_position(width: int, height: int) -> tuple[int, int]:
-    """En bas à droite de l'écran principal, au-dessus de la barre des tâches."""
+    """Bottom right of the primary screen, above the taskbar."""
     if WINDOWS:
         left, top, right, bottom = w.work_area()
     else:
@@ -267,27 +267,27 @@ def default_position(width: int, height: int) -> tuple[int, int]:
     return max(left, right - width - 20), max(top, bottom - height - 20)
 
 
-TITLES = ("Pavé", "Pavé – erreur")
-_mutex = None  # gardé ouvert tant que le clavier tourne
+TITLES = ("Keypad", "Keypad – error")
+_mutex = None  # kept open while the keypad runs
 
 
 def _already_running() -> bool:
-    """Une seule instance : un mutex nommé Windows signale un clavier ouvert."""
+    """Single instance: a named Windows mutex signals an open keypad."""
     global _mutex
     if not WINDOWS:
         return False
     import ctypes
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = ctypes.c_void_p
-    _mutex = kernel32.CreateMutexW(None, False, "Local\\ClicPy-clavier")
+    _mutex = kernel32.CreateMutexW(None, False, "Local\\ClicPy-keypad")
     return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
 
 
 def _bring_back_existing() -> bool:
-    """Ramène à l'écran le clavier déjà ouvert (même s'il était hors écran)."""
+    """Bring the already open keypad back on screen (even if it was off-screen)."""
     me = os.getpid()
     found = False
-    for _ in range(20):  # il peut être en train de démarrer
+    for _ in range(20):  # it may still be starting
         for win in w.list_windows():
             if win.title in TITLES and win.pid != me:
                 rect = w.wintypes.RECT()
@@ -304,8 +304,8 @@ def _bring_back_existing() -> bool:
 
 
 def _log_error(exc: BaseException) -> str:
-    """pythonw n'a pas de console : les erreurs vont dans un fichier."""
-    path = os.path.join(os.path.dirname(settings_path()), "clavier.log")
+    """pythonw has no console: errors go to a file."""
+    path = os.path.join(os.path.dirname(settings_path()), "keypad.log")
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a", encoding="utf-8") as fh:
@@ -334,18 +334,18 @@ def main(reset: bool = False) -> int:
         Keypad(root, settings)
         root.mainloop()
         return 0
-    except Exception as exc:  # afficher l'erreur même sans console
+    except Exception as exc:  # show the error even without a console
         log = _log_error(exc)
         try:
             from tkinter import messagebox
             r = tk.Tk()
             r.withdraw()
-            messagebox.showerror("ClicPy – clavier",
-                                 f"Le clavier n'a pas pu démarrer :\n{exc}\n\nDétails : {log}")
+            messagebox.showerror("ClicPy – keypad",
+                                 f"The keypad could not start:\n{exc}\n\nDetails: {log}")
             r.destroy()
         except Exception:
             pass
-        print(f"Erreur : {exc} (détails : {log})", file=sys.stderr)
+        print(f"Error: {exc} (details: {log})", file=sys.stderr)
         return 1
 
 

@@ -1,4 +1,4 @@
-"""Relevé des coordonnées des champs : survoler un champ, appuyer sur Ctrl."""
+"""Field coordinate capture: hover over a field, press Ctrl."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _IGNORED = {w.VK_CONTROL, VK_LCONTROL, VK_RCONTROL}
 
 @dataclass
 class Point:
-    """Un champ relevé : coordonnées relatives à sa fenêtre et écran."""
+    """A captured field: coordinates relative to its window, and on screen."""
     window: str
     process: str
     x: int
@@ -24,8 +24,8 @@ class Point:
 
 
 def point_under_cursor() -> Point | None:
-    """Coordonnées du curseur, relatives à la fenêtre située SOUS le curseur
-    (et non à la fenêtre active, qui est souvent l'invite de commandes)."""
+    """Cursor coordinates, relative to the window UNDER the cursor
+    (not the active window, which is often the command prompt)."""
     sx, sy = w.get_cursor_pos()
     hwnd = w.window_at(sx, sy)
     if not hwnd:
@@ -41,10 +41,10 @@ def _other_key_down() -> bool:
 
 def capture_points(count: int | None = None, on_capture=None,
                    poll: float = 0.02) -> list[Point]:
-    """Relève des points : à chaque appui sur Ctrl (seul), la position du
-    curseur est enregistrée. Fin avec Échap, ou après ``count`` points.
+    """Capture points: each press of Ctrl (alone) records the cursor
+    position. Ends with Esc, or after ``count`` points.
 
-    Un raccourci (Ctrl+C, Ctrl+V...) ne déclenche pas de relevé.
+    A shortcut (Ctrl+C, Ctrl+V...) does not trigger a capture.
     """
     points: list[Point] = []
     ctrl_was_down = False
@@ -57,10 +57,10 @@ def capture_points(count: int | None = None, on_capture=None,
             if on_capture:
                 on_capture(len(points), point)
 
-    # Attendre que les touches soient relâchées (ex. Entrée de la commande)
+    # Wait until keys are released (e.g. the Enter of the command)
     while w.is_key_down(w.VK_CONTROL) or w.is_key_down(w.VK_RETURN):
         time.sleep(poll)
-    w.key_state(w.VK_ESCAPE)   # remet à zéro les indicateurs « appuyée depuis »
+    w.key_state(w.VK_ESCAPE)   # reset the "pressed since" flags
     w.key_state(w.VK_CONTROL)
     while count is None or len(points) < count:
         esc_down, esc_tapped = w.key_state(w.VK_ESCAPE)
@@ -75,19 +75,19 @@ def capture_points(count: int | None = None, on_capture=None,
                 record()
             combo = False
         elif ctrl_tapped:
-            record()  # appui et relâchement entre deux lectures
+            record()  # pressed and released between two reads
         ctrl_was_down = ctrl
         time.sleep(poll)
     return points
 
 
 def to_scenario(points: list[Point]) -> dict:
-    """Construit un scénario JSON (à compléter avec les valeurs)."""
+    """Build a JSON scenario (fill in the values afterwards)."""
     titles = {p.window for p in points}
     common = titles.pop() if len(titles) == 1 else None
     fields = []
     for i, p in enumerate(points, 1):
-        field = {"name": f"Champ {i}", "x": p.x, "y": p.y, "value": ""}
+        field = {"name": f"Field {i}", "x": p.x, "y": p.y, "value": ""}
         if common is None:
             field["window"] = p.window
         fields.append(field)

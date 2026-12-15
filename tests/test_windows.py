@@ -1,4 +1,4 @@
-"""Tests à exécuter sur Windows (une session de bureau est nécessaire).
+"""Tests to run on Windows (a desktop session is required).
 
     python -m unittest discover -s tests -v
 """
@@ -20,22 +20,22 @@ if WINDOWS:
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-@unittest.skipUnless(WINDOWS, "Windows uniquement")
+@unittest.skipUnless(WINDOWS, "Windows only")
 class TestStructures(unittest.TestCase):
-    def test_taille_input(self):
-        # Taille attendue par SendInput : 40 octets en 64 bits, 28 en 32 bits
+    def test_input_size(self):
+        # Size expected by SendInput: 40 bytes in 64-bit, 28 in 32-bit
         expected = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
         self.assertEqual(ctypes.sizeof(w.INPUT), expected)
 
-    def test_liste_fenetres(self):
+    def test_list_windows(self):
         wins = clicpy.list_windows()
         self.assertIsInstance(wins, list)
 
-    def test_fenetre_introuvable(self):
+    def test_window_not_found(self):
         with self.assertRaises(LookupError):
-            clicpy.find_window("fenêtre qui n'existe pas 8f3a1c")
+            clicpy.find_window("window that does not exist 8f3a1c")
 
-    def test_presse_papiers(self):
+    def test_clipboard(self):
         before = w.get_clipboard_text()
         try:
             w.set_clipboard_text("Été à Besançon €")
@@ -44,13 +44,13 @@ class TestStructures(unittest.TestCase):
             if before is not None:
                 w.set_clipboard_text(before)
 
-    def test_methode_invalide(self):
+    def test_invalid_method(self):
         with self.assertRaises(ValueError):
-            clicpy.fill_field(None, 0, 0, "x", relative=False, method="bidon")
+            clicpy.fill_field(None, 0, 0, "x", relative=False, method="bogus")
 
 
 def _start_target(title, out, *extra):
-    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cible_tk.py"),
+    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "target_tk.py"),
                              title, out, *extra])
     deadline = time.monotonic() + 15
     while True:
@@ -61,12 +61,12 @@ def _start_target(title, out, *extra):
         except LookupError:
             if time.monotonic() > deadline:
                 proc.kill()
-                raise AssertionError("La fenêtre de test n'est pas apparue")
+                raise AssertionError("The test window did not appear")
             time.sleep(0.2)
 
 
-@unittest.skipUnless(WINDOWS, "Windows uniquement")
-class TestFenetres(unittest.TestCase):
+@unittest.skipUnless(WINDOWS, "Windows only")
+class TestWindowsHandling(unittest.TestCase):
     def setUp(self):
         self.procs = []
         self.tmp = tempfile.mkdtemp()
@@ -81,29 +81,29 @@ class TestFenetres(unittest.TestCase):
         self.procs.append(proc)
         return win
 
-    def test_ignore_console_clicpy(self):
-        # Leurre : titre d'une console qui exécute la commande ClicPy
-        tag = f"Cible{os.getpid()}"
-        leurre = self._target(f"python -m clicpy write -w {tag} -x 1 -y 1")
-        vraie = self._target(f"{tag} - Application")
-        self.assertNotEqual(leurre.hwnd, vraie.hwnd)
-        self.assertEqual(clicpy.find_window(tag).hwnd, vraie.hwnd)
+    def test_ignores_clicpy_console(self):
+        # Decoy: title of a console running the ClicPy command
+        tag = f"Target{os.getpid()}"
+        decoy = self._target(f"python -m clicpy write -w {tag} -x 1 -y 1")
+        real = self._target(f"{tag} - Application")
+        self.assertNotEqual(decoy.hwnd, real.hwnd)
+        self.assertEqual(clicpy.find_window(tag).hwnd, real.hwnd)
 
-    def test_titre_exact_prioritaire(self):
+    def test_exact_title_wins(self):
         tag = f"Exact{os.getpid()}"
-        self._target(f"{tag} (copie)")
-        exacte = self._target(tag)
-        self.assertEqual(clicpy.find_window(tag).hwnd, exacte.hwnd)
+        self._target(f"{tag} (copy)")
+        exact = self._target(tag)
+        self.assertEqual(clicpy.find_window(tag).hwnd, exact.hwnd)
 
-    def test_activation_avec_dialogue_modal(self):
+    def test_activation_with_modal_dialog(self):
         title = f"Modal {os.getpid()}"
-        win = self._target(title, "dialogue")
-        time.sleep(1.0)  # laisser la boîte de dialogue s'ouvrir
-        # Une autre fenêtre passe au premier plan...
-        autre = self._target(f"Autre {os.getpid()}")
-        w.activate_window(autre.hwnd)
-        # ...puis on réactive l'appli : c'est sa boîte de dialogue qui prend
-        # le premier plan, ce qui doit être accepté.
+        win = self._target(title, "dialog")
+        time.sleep(1.0)  # let the dialog open
+        # Another window comes to the foreground...
+        other = self._target(f"Other {os.getpid()}")
+        w.activate_window(other.hwnd)
+        # ...then the app is activated again: its dialog takes the
+        # foreground, which must be accepted.
         w.activate_window(win.hwnd)
         self.assertTrue(w.is_target_foreground(win.hwnd))
 
@@ -119,47 +119,47 @@ class TestFenetres(unittest.TestCase):
         t = threading.Thread(target=lambda: result.extend(capture_points()), daemon=True)
         t.start()
         time.sleep(0.3)
-        def hold(*vks):  # appui « humain » d'environ 100 ms
+        def hold(*vks):  # "human" press of about 100 ms
             for vk in vks:
                 w._send_key_event(vk, up=False)
                 time.sleep(0.1)
             for vk in reversed(vks):
                 w._send_key_event(vk, up=True)
             time.sleep(0.2)
-        hold(w.VK_CONTROL, ord("C"))       # raccourci : pas de relevé
-        hold(w.VK_CONTROL)                 # Ctrl seul : relevé
-        w.press_key(w.VK_CONTROL)          # appui très bref : relevé aussi
+        hold(w.VK_CONTROL, ord("C"))       # shortcut: no capture
+        hold(w.VK_CONTROL)                 # Ctrl alone: capture
+        w.press_key(w.VK_CONTROL)          # very brief press: capture too
         time.sleep(0.2)
-        w.press_key(w.VK_ESCAPE)           # fin (appui très bref)
+        w.press_key(w.VK_ESCAPE)           # end (very brief press)
         t.join(timeout=5)
         self.assertFalse(t.is_alive())
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0].window, title)
         self.assertEqual((result[0].x, result[0].y), (60, 35))
 
-    def test_scenario_genere(self):
+    def test_generated_scenario(self):
         from clicpy.capture import Point, to_scenario
         pts = [Point("App", "app.exe", 1, 2, 0, 0), Point("App", "app.exe", 3, 4, 0, 0)]
         sc = to_scenario(pts)
         self.assertEqual(sc["window"], "App")
         self.assertEqual([(f["x"], f["y"]) for f in sc["fields"]], [(1, 2), (3, 4)])
 
-    def test_fenetres_masquees(self):
-        visibles = {x.hwnd for x in w.list_windows()}
-        toutes = {x.hwnd for x in w.list_windows(include_hidden=True)}
-        self.assertTrue(visibles <= toutes)
+    def test_hidden_windows(self):
+        visible = {x.hwnd for x in w.list_windows()}
+        every = {x.hwnd for x in w.list_windows(include_hidden=True)}
+        self.assertTrue(visible <= every)
 
 
-@unittest.skipUnless(WINDOWS, "Windows uniquement")
-class TestSaisieReelle(unittest.TestCase):
-    """Remplit un vrai champ Tkinter et vérifie son contenu."""
+@unittest.skipUnless(WINDOWS, "Windows only")
+class TestRealTyping(unittest.TestCase):
+    """Fill a real Tkinter field and check its content."""
 
     def _fill(self, value, **kwargs):
         title = f"ClicPy Test {os.getpid()} {time.monotonic_ns()}"
         fd, out = tempfile.mkstemp(suffix=".txt")
         os.close(fd)
         os.remove(out)
-        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "cible_tk.py"), title, out])
+        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "target_tk.py"), title, out])
         try:
             deadline = time.monotonic() + 15
             while True:
@@ -168,10 +168,10 @@ class TestSaisieReelle(unittest.TestCase):
                     break
                 except LookupError:
                     if time.monotonic() > deadline:
-                        self.fail("La fenêtre de test n'est pas apparue")
+                        self.fail("The test window did not appear")
                     time.sleep(0.2)
             time.sleep(0.5)
-            # (60, 35) = milieu vertical du champ placé en (20, 20), hauteur 30
+            # (60, 35) = vertical middle of the field placed at (20, 20), height 30
             clicpy.fill_field(title, 60, 35, value, enter=True, delay=0.2, **kwargs)
             proc.wait(timeout=10)
             with open(out, encoding="utf-8") as fh:
@@ -186,16 +186,16 @@ class TestSaisieReelle(unittest.TestCase):
         self.assertEqual(self._fill("Jérôme à Besançon, 12 €"), "Jérôme à Besançon, 12 €")
 
     def test_keys(self):
-        texte = "Hello World 123 @#!? é"
-        self.assertEqual(self._fill(texte, method="keys"), texte)
+        text = "Hello World 123 @#!? é"
+        self.assertEqual(self._fill(text, method="keys"), text)
 
     def test_paste(self):
-        self.assertEqual(self._fill("Collé : ça marche", method="paste"), "Collé : ça marche")
+        self.assertEqual(self._fill("Pasted: it works ✓", method="paste"), "Pasted: it works ✓")
 
-    def test_effacement_home_end(self):
+    def test_clear_home_end(self):
         self.assertEqual(self._fill("abc", clear="home-end"), "abc")
 
-    def test_effacement_backspace(self):
+    def test_clear_backspace(self):
         self.assertEqual(self._fill("xyz", clear="backspace"), "xyz")
 
 
