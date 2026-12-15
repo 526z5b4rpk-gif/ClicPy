@@ -63,8 +63,13 @@ class TestClavier(unittest.TestCase):
         btn = self.pad.buttons[action]
         x = btn.winfo_rootx() + btn.winfo_width() // 2
         y = btn.winfo_rooty() + btn.winfo_height() // 2
+        before = w.get_foreground_window()
         w.mouse_click(x, y)
         self.pump(0.15)
+        after = w.get_foreground_window()
+        print(f"  touche {action!r}: premier plan {before.title if before else None!r} -> "
+              f"{after.title if after else None!r}, no_activate="
+              f"{w.is_no_activate(self.pad.hwnd)}, filet={self.pad.fallbacks}", flush=True)
 
     def test_saisie_dans_une_autre_appli(self):
         import clicpy

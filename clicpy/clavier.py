@@ -65,6 +65,7 @@ class Keypad:
         self.buttons: dict[str, tk.Button] = {}
         self.sent: list[str] = []   # journal des actions (diagnostic / tests)
         self._error = ""
+        self.fallbacks = 0          # fois où le filet de sécurité a servi
 
         root.title("Pavé")
         root.resizable(False, False)
@@ -79,6 +80,8 @@ class Keypad:
         root.update_idletasks()
         self._place(self.cfg.get("position"))
         self._apply_window_styles()
+        # Réappliqué quand la fenêtre s'affiche réellement
+        root.bind("<Map>", lambda e: self._apply_no_activate() if e.widget is root else None)
         self._poll_id = root.after(150, self._track_target)
 
     # ------------------------------------------------------------- touches
@@ -174,16 +177,26 @@ class Keypad:
 
     def _ensure_target_active(self) -> None:
         """Filet de sécurité : si le clavier a quand même pris le focus,
-        rendre la main à la dernière application utilisée."""
+        rendre la main à la dernière application utilisée.
+
+        Sans simuler Alt (comme activate_window) : dans l'application cible,
+        un appui sur Alt ouvrirait le menu système, qui avalerait la touche
+        suivante. Ici, c'est inutile : la fenêtre active (le clavier) a le
+        droit de passer le premier plan à une autre."""
         fg = w.user32.GetForegroundWindow() or 0
         if fg and w.root_window(fg) == self.hwnd and self.last_target:
-            w.activate_window(self.last_target)
+            self.fallbacks += 1
+            w.user32.SetForegroundWindow(self.last_target)
+            w._wait_foreground(self.last_target, 0.5)
 
     def _track_target(self) -> None:
         if WINDOWS:
             fg = w.user32.GetForegroundWindow() or 0
             if fg and w.root_window(fg) != self.hwnd:
                 self.last_target = fg
+            # Tk peut réécrire le style étendu (affichage, changement d'attribut)
+            if self.hwnd and not w.is_no_activate(self.hwnd):
+                w.set_no_activate(self.hwnd, True)
         self._poll_id = self.root.after(150, self._track_target)
 
     # ------------------------------------------------------------- fenêtre
@@ -213,6 +226,9 @@ class Keypad:
 
     def _apply_window_styles(self) -> None:
         self.root.attributes("-topmost", bool(self.cfg["topmost"]))
+        self._apply_no_activate()
+
+    def _apply_no_activate(self) -> None:
         if WINDOWS:
             self.root.update_idletasks()
             self.hwnd = w.root_window(self.root.winfo_id())
