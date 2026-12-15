@@ -53,11 +53,32 @@ python -m clicpy list bloc-notes
 ### 2. Trouver les coordonnées du champ
 
 ```bat
-python -m clicpy position
+python -m clicpy capture
 ```
 
-Cliquez sur la fenêtre cible, survolez le champ voulu, puis notez les valeurs
-`relatif=(x, y)`. Arrêtez avec `Ctrl+C`.
+Survolez un champ avec la souris, puis appuyez sur **Ctrl** (seul). Un bip
+confirme le relevé, et ClicPy affiche la commande et le code Python prêts à
+copier :
+
+```
+[1] 'Sans titre - Bloc-notes' (Notepad.exe)  ->  x=200, y=150
+    python -m clicpy write -w "Sans titre - Bloc-notes" -x 200 -y 150 -v "..."
+    clicpy.fill_field('Sans titre - Bloc-notes', 200, 150, "...")
+```
+
+Relevez autant de champs que nécessaire, puis appuyez sur **Échap**. Les
+raccourcis comme Ctrl+C ne déclenchent pas de relevé.
+
+Pour générer directement un scénario avec tous les champs relevés (il ne reste
+qu'à remplir les valeurs) :
+
+```bat
+python -m clicpy capture -o mon_scenario.json
+```
+
+Les coordonnées sont relatives à la fenêtre **sous la souris** : inutile de
+cliquer dessus avant. `python -m clicpy position` affiche aussi la position en
+continu.
 
 ### 3. Écrire dans le champ
 
