@@ -110,7 +110,7 @@ class App:
         self._build()
         self.load_settings(settings or DEFAULT_SETTINGS)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.after(100, self._poll)
+        self._poll_id = root.after(100, self._poll)
 
     # ------------------------------------------------------------------ UI
     def _build(self) -> None:
@@ -417,7 +417,7 @@ class App:
             pass
         if self.worker is not None:
             self.worker.interval = max(_to_float(self.interval_var.get(), 0.5), 0.05)
-        self.root.after(100, self._poll)
+        self._poll_id = self.root.after(100, self._poll)
 
     def _handle(self, event) -> None:
         kind = event[0]
@@ -516,6 +516,10 @@ class App:
         try:
             self._write_settings(self.settings_file or settings_path())
         except OSError:
+            pass
+        try:
+            self.root.after_cancel(self._poll_id)
+        except (tk.TclError, AttributeError):
             pass
         self.root.destroy()
 
