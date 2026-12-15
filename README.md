@@ -338,7 +338,17 @@ et n'apparaît pas dans la barre des tâches.
 - quitter.
 
 Les réglages et la position de la fenêtre sont mémorisés
-(`%APPDATA%\ClicPy\clavier.json`).
+(`%APPDATA%\ClicPy\clavier.json`). Si la position mémorisée n'est plus
+visible, par exemple après une prise en main à distance ou un écran débranché,
+le clavier revient en bas à droite de l'écran. Relancer `clavier.bat` ramène le
+clavier déjà ouvert au lieu d'en ouvrir un second.
+
+En cas de souci :
+- `clavier.bat reset` replace le clavier en bas à droite ;
+- `clavier.bat debug` le lance avec une console, pour lire les erreurs.
+
+Les erreurs de démarrage s'affichent aussi dans une fenêtre et sont
+enregistrées dans `%APPDATA%\ClicPy\clavier.log`.
 
 ## Utilisation depuis Python
 
