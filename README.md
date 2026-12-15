@@ -246,6 +246,16 @@ mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`), et l'interface
 s'ouvre ensuite directement en version repliée. **Ouvrir… / Enregistrer…**
 utilisent le même format que `mesure.json`.
 
+### Essayer sans appareil
+
+`exemples/mesure_simulee.json` simule un 34465A et un DMM6500 (nécessite
+`pip install pyvisa-sim`). À lancer depuis le dossier du projet :
+
+```bat
+python -m clicpy mesure exemples\mesure_simulee.json --test
+python -m clicpy gui exemples\mesure_simulee.json
+```
+
 ### Depuis Python
 
 ```python

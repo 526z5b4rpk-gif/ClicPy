@@ -1,0 +1,14 @@
+{
+  "backend": "tests/sim_instruments.yaml@sim",
+  "instruments": {
+    "a": { "resource": "TCPIP::192.168.1.10::INSTR", "function": "VOLT:DC",
+           "setup": ["SIM:VAL 1.234567e+00"] },
+    "b": { "resource": "TCPIP::192.168.1.11::INSTR", "function": "CURR:DC",
+           "setup": ["SIM:VAL 4.987000e-01"] }
+  },
+  "formula": "a / b",
+  "format": { "decimals": 6, "decimal_separator": "," },
+  "target": { "window": "Bloc-notes", "x": 200, "y": 150, "clear": "ctrl-a" },
+  "interval": 0.5,
+  "count": 1
+}
