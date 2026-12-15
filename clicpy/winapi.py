@@ -350,6 +350,33 @@ def is_target_foreground(hwnd: int) -> bool:
     return same_window_family(_foreground(), hwnd)
 
 
+GWL_EXSTYLE = -20
+WS_EX_NOACTIVATE = 0x08000000
+# GetWindowLongPtrW n'existe qu'en 64 bits ; en 32 bits c'est GetWindowLongW
+_get_window_long = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
+_set_window_long = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+_get_window_long.argtypes = (wintypes.HWND, ctypes.c_int)
+_get_window_long.restype = ctypes.c_ssize_t
+_set_window_long.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+_set_window_long.restype = ctypes.c_ssize_t
+
+
+def set_no_activate(hwnd: int, enable: bool = True) -> None:
+    """Fenêtre « non activable » : cliquer dessus ne retire pas le focus à
+    l'application active (comme le clavier visuel de Windows)."""
+    style = _get_window_long(hwnd, GWL_EXSTYLE)
+    style = (style | WS_EX_NOACTIVATE) if enable else (style & ~WS_EX_NOACTIVATE)
+    _set_window_long(hwnd, GWL_EXSTYLE, style)
+
+
+def is_no_activate(hwnd: int) -> bool:
+    return bool(_get_window_long(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE)
+
+
+def root_window(hwnd: int) -> int:
+    return user32.GetAncestor(hwnd, GA_ROOT) or hwnd
+
+
 def is_key_down(vk: int) -> bool:
     """État physique (ou simulé) d'une touche, où que soit le focus."""
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)

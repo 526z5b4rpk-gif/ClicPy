@@ -171,6 +171,11 @@ def _cmd_idn(args) -> int:
     return 0
 
 
+def _cmd_clavier(args) -> int:
+    from .clavier import main as clavier_main
+    return clavier_main()
+
+
 def _cmd_gui(args) -> int:
     from .gui import main as gui_main
     return gui_main(args.config)
@@ -278,6 +283,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--csv", help="enregistrer les mesures dans ce fichier CSV")
     s.set_defaults(func=_cmd_mesure)
 
+    s = sub.add_parser("clavier", help="clavier numérique virtuel (tactile)")
+    s.set_defaults(func=_cmd_clavier)
+
     s = sub.add_parser("gui", help="interface graphique : mesures en continu et envoi")
     s.add_argument("config", nargs="?", help="fichier de réglages JSON (optionnel)")
     s.set_defaults(func=_cmd_gui)
@@ -325,7 +333,7 @@ def _safe_console() -> None:
 def main(argv: list[str] | None = None) -> int:
     _safe_console()
     args = build_parser().parse_args(argv)
-    if sys.platform != "win32" and args.command not in ("mesure", "idn", "gui", "diag", "scpi"):
+    if sys.platform != "win32" and args.command not in ("mesure", "idn", "gui", "diag", "scpi", "clavier"):
         print("Erreur : cette commande ne fonctionne que sous Windows.", file=sys.stderr)
         return 1
     try:
