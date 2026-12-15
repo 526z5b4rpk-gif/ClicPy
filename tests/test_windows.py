@@ -107,6 +107,36 @@ class TestFenetres(unittest.TestCase):
         w.activate_window(win.hwnd)
         self.assertTrue(w.is_target_foreground(win.hwnd))
 
+    def test_capture(self):
+        import threading
+        from clicpy.capture import capture_points
+        title = f"Capture {os.getpid()}"
+        win = self._target(title)
+        w.activate_window(win.hwnd)
+        sx, sy = w.client_to_screen(win.hwnd, 60, 35)
+        w.move_mouse(sx, sy)
+        result = []
+        t = threading.Thread(target=lambda: result.extend(capture_points()))
+        t.start()
+        time.sleep(0.3)
+        w.hotkey(w.VK_CONTROL, ord("C"))   # raccourci : pas de relevé
+        time.sleep(0.2)
+        w.press_key(w.VK_CONTROL)          # Ctrl seul : relevé
+        time.sleep(0.2)
+        w.press_key(w.VK_ESCAPE)           # fin
+        t.join(timeout=5)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].window, title)
+        self.assertEqual((result[0].x, result[0].y), (60, 35))
+
+    def test_scenario_genere(self):
+        from clicpy.capture import Point, to_scenario
+        pts = [Point("App", "app.exe", 1, 2, 0, 0), Point("App", "app.exe", 3, 4, 0, 0)]
+        sc = to_scenario(pts)
+        self.assertEqual(sc["window"], "App")
+        self.assertEqual([(f["x"], f["y"]) for f in sc["fields"]], [(1, 2), (3, 4)])
+
     def test_fenetres_masquees(self):
         visibles = {x.hwnd for x in w.list_windows()}
         toutes = {x.hwnd for x in w.list_windows(include_hidden=True)}

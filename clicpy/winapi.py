@@ -190,6 +190,8 @@ advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD,
 advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
                                          wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
 
+user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+user32.GetAsyncKeyState.restype = ctypes.c_short
 user32.WindowFromPoint.argtypes = (wintypes.POINT,)
 user32.WindowFromPoint.restype = wintypes.HWND
 user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
@@ -346,6 +348,15 @@ def same_window_family(a: int, b: int) -> bool:
 def is_target_foreground(hwnd: int) -> bool:
     """Vrai si la fenêtre active est la cible ou l'une de ses fenêtres liées."""
     return same_window_family(_foreground(), hwnd)
+
+
+def is_key_down(vk: int) -> bool:
+    """État physique (ou simulé) d'une touche, où que soit le focus."""
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def window_info(hwnd: int) -> Window:
+    return Window(int(hwnd), get_window_title(hwnd), window_pid(hwnd))
 
 
 def window_at(x: int, y: int) -> int:

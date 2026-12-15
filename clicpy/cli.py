@@ -18,23 +18,54 @@ def _cmd_list(args) -> int:
 
 
 def _cmd_position(args) -> int:
-    """Affiche la position de la souris, pour trouver les coordonnées d'un champ."""
-    from . import winapi as w
-    print("Placez la souris sur le champ voulu (Ctrl+C pour arrêter)...")
+    """Affiche en continu la position de la souris."""
+    from .capture import point_under_cursor
+    print("Survolez le champ voulu (Ctrl+C pour arrêter)...")
     try:
         while True:
-            x, y = w.get_cursor_pos()
-            fg = w.get_foreground_window()
-            if fg:
-                cx, cy = w.screen_to_client(fg.hwnd, x, y)
-                line = (f"écran=({x}, {y})  relatif=({cx}, {cy})  "
-                        f"fenêtre={fg.title[:50]!r}")
-            else:
-                line = f"écran=({x}, {y})"
-            print("\r" + line.ljust(110), end="", flush=True)
+            p = point_under_cursor()
+            if p:
+                line = (f"relatif=({p.x}, {p.y})  écran=({p.screen_x}, {p.screen_y})  "
+                        f"fenêtre={p.window[:45]!r}")
+                print("\r" + line.ljust(110), end="", flush=True)
             time.sleep(0.1)
     except KeyboardInterrupt:
         print()
+    return 0
+
+
+def _cmd_capture(args) -> int:
+    """Relève les champs : survol + Ctrl ; Échap pour terminer."""
+    import os
+    import winsound
+    from .capture import capture_points, save_scenario
+
+    if args.output and os.path.exists(args.output) and not args.force:
+        print(f"Erreur : {args.output} existe déjà (ajoutez --force pour l'écraser).",
+              file=sys.stderr)
+        return 1
+
+    print("Survolez un champ puis appuyez sur Ctrl (seul) pour le relever.")
+    print("Appuyez sur Échap pour terminer.\n")
+
+    def show(n, p):
+        winsound.MessageBeep()  # confirmation sonore
+        print(f"[{n}] {p.window!r} ({p.process})  ->  x={p.x}, y={p.y}")
+        print(f"    python -m clicpy write -w \"{p.window}\" -x {p.x} -y {p.y} -v \"...\"")
+        print(f"    clicpy.fill_field({p.window!r}, {p.x}, {p.y}, \"...\")\n")
+
+    try:
+        points = capture_points(count=args.count, on_capture=show)
+    except KeyboardInterrupt:
+        points = []
+        print("Interrompu.")
+    if args.output and points:
+        save_scenario(points, args.output)
+        print(f"{len(points)} champ(s) enregistré(s) dans {args.output}")
+        print("Complétez les valeurs (\"value\") puis lancez : "
+              f"python -m clicpy run {args.output}")
+    elif not points:
+        print("Aucun champ relevé.")
     return 0
 
 
@@ -109,8 +140,15 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("info", help="diagnostic (version de Windows, Python, droits, DPI)")
     s.set_defaults(func=_cmd_info)
 
-    s = sub.add_parser("position", help="afficher la position de la souris en continu")
+    s = sub.add_parser("position", help="afficher en continu la position de la souris")
     s.set_defaults(func=_cmd_position)
+
+    s = sub.add_parser("capture",
+                       help="relever les coordonnées des champs (survol + Ctrl)")
+    s.add_argument("-o", "--output", help="créer un scénario JSON avec les champs relevés")
+    s.add_argument("-n", "--count", type=int, help="s'arrêter après N champs")
+    s.add_argument("--force", action="store_true", help="écraser le fichier de sortie")
+    s.set_defaults(func=_cmd_capture)
 
     s = sub.add_parser("write", help="cliquer dans un champ, l'effacer et écrire une valeur")
     s.add_argument("-w", "--window", help="titre (ou partie du titre) de la fenêtre")
