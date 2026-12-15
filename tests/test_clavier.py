@@ -67,7 +67,8 @@ class TestClavier(unittest.TestCase):
         w.mouse_click(x, y)
         self.pump(0.15)
         after = w.get_foreground_window()
-        print(f"  touche {action!r}: premier plan {before.title if before else None!r} -> "
+        print(f"  touche {action!r} en ({x}, {y}), clavier en "
+              f"({self.root.winfo_rootx()}, {self.root.winfo_rooty()}): premier plan {before.title if before else None!r} -> "
               f"{after.title if after else None!r}, no_activate="
               f"{w.is_no_activate(self.pad.hwnd)}, filet={self.pad.fallbacks}", flush=True)
 
@@ -101,6 +102,8 @@ class TestClavier(unittest.TestCase):
         for action in ("clear", "4", "2", "sep", "0", "enter"):
             self.tap(action)
         self.proc.wait(timeout=10)
+        with open(self.out + ".log", encoding="utf-8") as fh:
+            print(fh.read())
         with open(self.out, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "42.0")
 

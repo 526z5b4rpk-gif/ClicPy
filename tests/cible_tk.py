@@ -31,6 +31,13 @@ def done(_event=None):
 
 entry.bind("<Return>", done)
 
+# Journal des événements reçus (diagnostic des tests) : <sortie>.log
+_log = open(out + ".log", "w", encoding="utf-8")
+for seq in ("<ButtonPress-1>", "<KeyPress>", "<FocusIn>", "<FocusOut>"):
+    entry.bind(seq, lambda e, s=seq: _log.write(
+        f"{s} keysym={getattr(e, 'keysym', '')} state={e.state} x={e.x} "
+        f"texte={entry.get()!r}\n") or _log.flush(), add="+")
+
 if len(sys.argv) > 3 and sys.argv[3] == "dialogue":
     # Boîte de dialogue modale : c'est elle qui prendra le premier plan
     def open_dialog():
