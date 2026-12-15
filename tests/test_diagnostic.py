@@ -82,7 +82,8 @@ class TestDiagnostic(unittest.TestCase):
         self.assertIn("Jeu de commandes = SCPI", report)
 
     def test_aucun_port(self):
-        report = "\n".join(d.diagnose("127.0.0.1", backend="@py", port_timeout=0.3))
+        # 192.0.2.1 : adresse réservée à la documentation, ne répond jamais
+        report = "\n".join(d.diagnose("192.0.2.1", backend="@py", port_timeout=0.3))
         self.assertIn("aucun port ne répond", report)
 
     def test_commande_scpi(self):
