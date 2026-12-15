@@ -309,8 +309,16 @@ class Instrument:
         try:
             return self.res.query(cmd)
         except Exception as exc:
+            hint = ""
+            if "TMO" in str(exc).upper() or "TIMEOUT" in str(exc).upper():
+                try:
+                    self.res.clear()  # abandonne la requête en attente
+                except Exception:
+                    pass
+                hint = (f" Délai dépassé : lancez « python -m clicpy diag "
+                        f"{self.cfg.resource} » pour trouver la cause.")
             raise InstrumentError(
-                f"{self.cfg.name} ({self.cfg.resource}) : pas de réponse à {cmd!r} ({exc})"
+                f"{self.cfg.name} ({self.cfg.resource}) : pas de réponse à {cmd!r} ({exc}).{hint}"
             ) from None
 
     def configure(self) -> None:

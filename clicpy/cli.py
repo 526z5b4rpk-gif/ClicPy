@@ -176,6 +176,48 @@ def _cmd_gui(args) -> int:
     return gui_main(args.config)
 
 
+def _cmd_diag(args) -> int:
+    """Diagnostic de la connexion à un appareil."""
+    from .diagnostic import diagnose
+    for line in diagnose(args.target, backend=args.backend, timeout_ms=args.timeout,
+                         read_query=args.query):
+        print(line, flush=True)
+    return 0
+
+
+def _cmd_scpi(args) -> int:
+    """Envoie des commandes SCPI à la main ; une requête (?) affiche la réponse."""
+    from . import instruments as ins
+    rm = ins.open_resource_manager(args.backend)
+    try:
+        try:
+            res = rm.open_resource(args.resource)
+        except Exception as exc:
+            print(f"Erreur : connexion impossible à {args.resource} ({exc})", file=sys.stderr)
+            return 1
+        res.timeout = args.timeout
+        res.read_termination = res.write_termination = "\n"
+        status = 0
+        for cmd in args.commands:
+            try:
+                if "?" in cmd:
+                    print(f"{cmd}  ->  {res.query(cmd).strip()}")
+                else:
+                    res.write(cmd)
+                    print(f"{cmd}  (envoyée)")
+            except Exception as exc:
+                print(f"{cmd}  ->  ERREUR : {exc}", file=sys.stderr)
+                status = 1
+                try:
+                    res.clear()
+                except Exception:
+                    pass
+        res.close()
+        return status
+    finally:
+        rm.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     from .constants import CLEAR_MODES, TYPE_METHODS
 
@@ -240,6 +282,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("config", nargs="?", help="fichier de réglages JSON (optionnel)")
     s.set_defaults(func=_cmd_gui)
 
+    s = sub.add_parser("diag", help="diagnostiquer la connexion à un appareil "
+                                    "(ports, socket, VISA, mode TSP...)")
+    s.add_argument("target", help="adresse IP ou adresse VISA, ex. 192.168.1.10")
+    s.add_argument("--backend", default="", help="bibliothèque VISA (vide = automatique)")
+    s.add_argument("--timeout", type=int, default=5000, help="délai en ms (défaut 5000)")
+    s.add_argument("--query", help="requête de lecture à tester (défaut READ? / :READ?)")
+    s.set_defaults(func=_cmd_diag)
+
+    s = sub.add_parser("scpi", help="envoyer des commandes SCPI à la main")
+    s.add_argument("resource", help="adresse VISA, ex. TCPIP::192.168.1.10::INSTR")
+    s.add_argument("commands", nargs="+",
+                   help="commandes ; celles avec « ? » affichent la réponse")
+    s.add_argument("--backend", default="", help="bibliothèque VISA (vide = automatique)")
+    s.add_argument("--timeout", type=int, default=5000, help="délai en ms (défaut 5000)")
+    s.set_defaults(func=_cmd_scpi)
+
     s = sub.add_parser("idn", help="tester la connexion à des appareils (*IDN?)")
     s.add_argument("resources", nargs="+",
                    help="adresses VISA, ex. TCPIP::192.168.1.10::INSTR")
@@ -267,7 +325,7 @@ def _safe_console() -> None:
 def main(argv: list[str] | None = None) -> int:
     _safe_console()
     args = build_parser().parse_args(argv)
-    if sys.platform != "win32" and args.command not in ("mesure", "idn", "gui"):
+    if sys.platform != "win32" and args.command not in ("mesure", "idn", "gui", "diag", "scpi"):
         print("Erreur : cette commande ne fonctionne que sous Windows.", file=sys.stderr)
         return 1
     try:

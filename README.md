@@ -160,6 +160,33 @@ réseau / LAN). Le PC et les appareils doivent être sur le même réseau.
 En cas d'échec avec `::INSTR`, essayez le port direct
 `TCPIP::192.168.1.10::5025::SOCKET`.
 
+### En cas d'erreur (`VI_ERROR_TMO`…) : diagnostic
+
+```bat
+python -m clicpy diag 192.168.1.10
+```
+
+Le diagnostic teste les ports réseau de l'appareil, une requête `*IDN?` en
+socket direct (sans VISA), puis `*IDN?`, `SYST:ERR?` et la lecture via VISA en
+`::INSTR` et en `::5025::SOCKET`. Il termine par la cause probable et l'adresse
+qui fonctionne. Causes fréquentes de `VI_ERROR_TMO` alors que la page web de
+l'appareil s'ouvre :
+
+- **Keithley DMM6500 en mode TSP** : il répond à `*IDN?` mais pas aux autres
+  commandes SCPI. Sur la face avant, *Menu > Système > Paramètres > Jeu de
+  commandes* = **SCPI**, puis redémarrez l'appareil ;
+- **port VXI-11 bloqué** : utilisez `TCPIP::<ip>::5025::SOCKET` ;
+- **mesure plus longue que le délai** : augmentez `timeout_ms` ;
+- **déclenchement non immédiat** (34465A) : ajoutez `"TRIG:SOUR IMM"` dans `setup`.
+
+### Envoyer des commandes SCPI à la main
+
+```bat
+python -m clicpy scpi TCPIP::192.168.1.10::INSTR "*IDN?" "CONF:VOLT:DC" "READ?"
+```
+
+Les commandes contenant `?` affichent la réponse de l'appareil.
+
 ### 2. Configurer (`exemples/mesure.json`)
 
 ```json
