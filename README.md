@@ -215,6 +215,34 @@ suivante a lieu normalement.
 En mesure répétée, ClicPy reprend la main sur la souris et le clavier à chaque
 envoi : n'utilisez pas le PC pendant ce temps.
 
+### Interface graphique
+
+![Interface ClicPy – Mesures](docs/interface.png)
+
+Lancez-la par **double-clic sur `interface.bat`**, qui utilise `.venv` s'il
+existe et n'ouvre pas de console. Vous pouvez aussi taper :
+
+```bat
+python -m clicpy gui
+python -m clicpy gui exemples\mesure.json      :: avec des réglages de départ
+```
+
+1. Saisissez les adresses VISA des deux appareils et, si besoin, la fonction
+   (« Face avant » garde le réglage de l'appareil), puis **▶ Démarrer**.
+   Le modèle détecté s'affiche, et les deux mesures et le résultat se mettent
+   à jour en continu.
+2. **Relever le champ…** : survolez le champ cible dans l'autre logiciel et
+   appuyez sur **Ctrl**. La fenêtre et les coordonnées sont remplies
+   automatiquement.
+3. **Envoyer A**, **Envoyer B** ou **Envoyer Résultat** écrit la dernière
+   valeur affichée (sans unité, avec le séparateur choisi) dans le champ.
+
+La formule, les décimales et le séparateur se modifient en direct. Un appareil
+en erreur (déconnexion, OVLD) est signalé en rouge sous sa mesure : l'autre
+continue d'être affiché, et le bouton d'envoi correspondant est grisé. Les
+réglages sont mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`),
+et **Ouvrir… / Enregistrer…** lit et écrit le même format que `mesure.json`.
+
 ### Depuis Python
 
 ```python

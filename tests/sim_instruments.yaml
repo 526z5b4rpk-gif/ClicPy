@@ -6,7 +6,14 @@ devices:
   keysight:
     eom:
       TCPIP INSTR: {q: "\n", r: "\n"}
-    error: '-113,"Undefined header"'
+    # Comme un vrai appareil : une commande inconnue ne répond rien et place
+    # l'erreur dans la file lue par SYST:ERR?
+    error:
+      error_queue:
+        - q: "SYST:ERR?"
+          default: '+0,"No error"'
+          command_error: '-113,"Undefined header"'
+          query_error: '-113,"Undefined header"'
     dialogues:
       - q: "*IDN?"
         r: "Keysight Technologies,34465A,MY12345678,A.03.01-02.40-03.01-00.52-02-01"
@@ -15,8 +22,6 @@ devices:
       - q: "CONF:CURR:DC"
       - q: "SENS:VOLT:DC:RANG:AUTO ON"
       - q: "SENS:VOLT:DC:NPLC 1"
-      - q: "SYST:ERR?"
-        r: '+0,"No error"'
     properties:
       value:
         default: 10.0
@@ -27,15 +32,18 @@ devices:
   keithley:
     eom:
       TCPIP INSTR: {q: "\n", r: "\n"}
-    error: '-113,"Undefined header"'
+    error:
+      error_queue:
+        - q: "SYST:ERR?"
+          default: '0,"No error;0;0 0"'
+          command_error: '-113,"Undefined header"'
+          query_error: '-113,"Undefined header"'
     dialogues:
       - q: "*IDN?"
         r: "KEITHLEY INSTRUMENTS,MODEL DMM6500,04512345,1.7.12b"
       - q: "*CLS"
       - q: ':SENS:FUNC "CURR:DC"'
       - q: ':SENS:FUNC "VOLT:DC"'
-      - q: "SYST:ERR?"
-        r: '0,"No error;0;0 0"'
     properties:
       value:
         default: 4.0

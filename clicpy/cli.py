@@ -171,6 +171,11 @@ def _cmd_idn(args) -> int:
     return 0
 
 
+def _cmd_gui(args) -> int:
+    from .gui import main as gui_main
+    return gui_main(args.config)
+
+
 def build_parser() -> argparse.ArgumentParser:
     from .constants import CLEAR_MODES, TYPE_METHODS
 
@@ -231,6 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--csv", help="enregistrer les mesures dans ce fichier CSV")
     s.set_defaults(func=_cmd_mesure)
 
+    s = sub.add_parser("gui", help="interface graphique : mesures en continu et envoi")
+    s.add_argument("config", nargs="?", help="fichier de réglages JSON (optionnel)")
+    s.set_defaults(func=_cmd_gui)
+
     s = sub.add_parser("idn", help="tester la connexion à des appareils (*IDN?)")
     s.add_argument("resources", nargs="+",
                    help="adresses VISA, ex. TCPIP::192.168.1.10::INSTR")
@@ -258,7 +267,7 @@ def _safe_console() -> None:
 def main(argv: list[str] | None = None) -> int:
     _safe_console()
     args = build_parser().parse_args(argv)
-    if sys.platform != "win32" and args.command not in ("mesure", "idn"):
+    if sys.platform != "win32" and args.command not in ("mesure", "idn", "gui"):
         print("Erreur : cette commande ne fonctionne que sous Windows.", file=sys.stderr)
         return 1
     try:

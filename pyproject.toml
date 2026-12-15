@@ -18,5 +18,8 @@ test = ["pyvisa>=1.11", "pyvisa-py>=0.5", "pyvisa-sim>=0.5"]
 [project.scripts]
 clicpy = "clicpy.cli:main"
 
+[project.gui-scripts]
+clicpy-mesures = "clicpy.gui:main"
+
 [tool.setuptools]
 packages = ["clicpy"]

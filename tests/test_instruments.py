@@ -29,8 +29,12 @@ def config(**overrides):
     data = {
         "backend": SIM,
         "instruments": {
-            "a": {"resource": "TCPIP::192.168.1.10::INSTR", "function": "VOLT:DC"},
-            "b": {"resource": "TCPIP::192.168.1.11::INSTR"},
+            # SIM:VAL remet la valeur simulée (l'état du simulateur est
+            # partagé entre les tests)
+            "a": {"resource": "TCPIP::192.168.1.10::INSTR", "function": "VOLT:DC",
+                  "setup": ["SIM:VAL 1.000000e+01"]},
+            "b": {"resource": "TCPIP::192.168.1.11::INSTR",
+                  "setup": ["SIM:VAL 4.000000e+00"]},
         },
         "formula": "a / b",
         "format": {"decimals": 4, "decimal_separator": ","},
@@ -116,7 +120,6 @@ class TestAppareilsSimules(unittest.TestCase):
     def test_division_par_zero(self):
         cfg = config()
         cfg.instruments[1].setup = ["SIM:VAL 0.000000e+00"]
-        cfg.instruments[1].function = None
         with self.assertRaises(ZeroDivisionError):
             ins.run(cfg, send=False)
 

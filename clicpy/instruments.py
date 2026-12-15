@@ -282,6 +282,12 @@ class Instrument:
         self.res.timeout = cfg.timeout_ms
         self.res.read_termination = "\n"
         self.res.write_termination = "\n"
+        try:
+            # « Device clear » : vide les réponses restées en attente (ex. après
+            # une session précédente interrompue au milieu d'une lecture).
+            self.res.clear()
+        except Exception:
+            pass  # non pris en charge par certaines interfaces (SOCKET...)
         self.idn = self.query("*IDN?").strip()
         if not self.idn:
             raise InstrumentError(f"{cfg.name} : aucune réponse à *IDN? sur {cfg.resource}")
@@ -376,18 +382,27 @@ class Bench:
             raise
         return self
 
-    def read(self) -> dict[str, float]:
-        """Lit tous les appareils en même temps."""
+    def read_each(self) -> tuple[dict[str, float], dict[str, str]]:
+        """Lit tous les appareils en même temps.
+
+        Renvoie (valeurs, erreurs) : un appareil en erreur n'empêche pas
+        d'obtenir la valeur des autres.
+        """
         futures = {name: self.pool.submit(inst.read)
                    for name, inst in self.instruments.items()}
-        values, errors = {}, []
+        values, errors = {}, {}
         for name, fut in futures.items():
             try:
                 values[name] = fut.result()
             except InstrumentError as exc:
-                errors.append(str(exc))
+                errors[name] = str(exc)
+        return values, errors
+
+    def read(self) -> dict[str, float]:
+        """Lit tous les appareils en même temps (erreur si l'un échoue)."""
+        values, errors = self.read_each()
         if errors:
-            raise InstrumentError("\n".join(errors))
+            raise InstrumentError("\n".join(errors.values()))
         return values
 
     def __exit__(self, *exc) -> None:
