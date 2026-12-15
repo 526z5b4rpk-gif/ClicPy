@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import time
 import tkinter as tk
+import traceback
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
@@ -72,10 +75,9 @@ class Keypad:
         self.frame.pack()
         self._build_keys()
         self._build_menu()
-        if self.cfg.get("position"):
-            root.geometry(self.cfg["position"])
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.update_idletasks()
+        self._place(self.cfg.get("position"))
         self._apply_window_styles()
         self._poll_id = root.after(150, self._track_target)
 
@@ -185,6 +187,30 @@ class Keypad:
         self._poll_id = self.root.after(150, self._track_target)
 
     # ------------------------------------------------------------- fenêtre
+    def _place(self, position: str | None) -> None:
+        """Place le clavier à la position mémorisée, si elle est visible sur
+        les écrans actuels ; sinon en bas à droite de l'écran principal.
+
+        (Une position mémorisée lors d'une prise en main à distance, ou avec
+        un écran débranché depuis, peut être hors de l'écran.)"""
+        self.root.update_idletasks()
+        width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+        m = re.match(r"^\+?(-?\d+)\+(-?\d+)$", str(position or "").strip())
+        if m:
+            x, y = int(m.group(1)), int(m.group(2))
+            if self._visible(x, y, width, height):
+                self.root.geometry(f"+{x}+{y}")
+                return
+        self.root.geometry("+{}+{}".format(*default_position(width, height)))
+
+    @staticmethod
+    def _visible(x: int, y: int, width: int, height: int) -> bool:
+        if not WINDOWS:
+            return True
+        # la barre de titre (pour pouvoir le déplacer) et le centre doivent être visibles
+        return (w.point_on_screen(x + 20, y + 5)
+                and w.point_on_screen(x + width // 2, y + height // 2))
+
     def _apply_window_styles(self) -> None:
         self.root.attributes("-topmost", bool(self.cfg["topmost"]))
         if WINDOWS:
@@ -213,19 +239,95 @@ class Keypad:
         self.root.destroy()
 
 
-def main() -> int:
-    settings = None
-    path = settings_path()
-    if os.path.exists(path):
+def default_position(width: int, height: int) -> tuple[int, int]:
+    """En bas à droite de l'écran principal, au-dessus de la barre des tâches."""
+    if WINDOWS:
+        left, top, right, bottom = w.work_area()
+    else:
+        left, top, right, bottom = 0, 0, 800, 600
+    return max(left, right - width - 20), max(top, bottom - height - 20)
+
+
+TITLES = ("Pavé", "Pavé – erreur")
+_mutex = None  # gardé ouvert tant que le clavier tourne
+
+
+def _already_running() -> bool:
+    """Une seule instance : un mutex nommé Windows signale un clavier ouvert."""
+    global _mutex
+    if not WINDOWS:
+        return False
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    _mutex = kernel32.CreateMutexW(None, False, "Local\\ClicPy-clavier")
+    return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+
+
+def _bring_back_existing() -> bool:
+    """Ramène à l'écran le clavier déjà ouvert (même s'il était hors écran)."""
+    me = os.getpid()
+    found = False
+    for _ in range(20):  # il peut être en train de démarrer
+        for win in w.list_windows():
+            if win.title in TITLES and win.pid != me:
+                rect = w.wintypes.RECT()
+                w.user32.GetWindowRect(win.hwnd, w.ctypes.byref(rect))
+                width, height = rect.right - rect.left, rect.bottom - rect.top
+                if not Keypad._visible(rect.left, rect.top, width, height):
+                    w.move_window(win.hwnd, *default_position(width, height))
+                w.user32.ShowWindow(win.hwnd, 5)  # SW_SHOW
+                found = True
+        if found:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _log_error(exc: BaseException) -> str:
+    """pythonw n'a pas de console : les erreurs vont dans un fichier."""
+    path = os.path.join(os.path.dirname(settings_path()), "clavier.log")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "".join(
+                traceback.format_exception(type(exc), exc, exc.__traceback__)) + "\n")
+    except OSError:
+        pass
+    return path
+
+
+def main(reset: bool = False) -> int:
+    try:
+        if _already_running() and _bring_back_existing():
+            return 0
+        settings = None
+        path = settings_path()
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    settings = json.load(fh)
+            except (OSError, ValueError):
+                settings = None
+        if reset and settings:
+            settings["position"] = None
+        root = tk.Tk()
+        Keypad(root, settings)
+        root.mainloop()
+        return 0
+    except Exception as exc:  # afficher l'erreur même sans console
+        log = _log_error(exc)
         try:
-            with open(path, encoding="utf-8") as fh:
-                settings = json.load(fh)
-        except (OSError, ValueError):
-            settings = None
-    root = tk.Tk()
-    Keypad(root, settings)
-    root.mainloop()
-    return 0
+            from tkinter import messagebox
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showerror("ClicPy – clavier",
+                                 f"Le clavier n'a pas pu démarrer :\n{exc}\n\nDétails : {log}")
+            r.destroy()
+        except Exception:
+            pass
+        print(f"Erreur : {exc} (détails : {log})", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

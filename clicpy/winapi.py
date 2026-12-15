@@ -373,6 +373,34 @@ def is_no_activate(hwnd: int) -> bool:
     return bool(_get_window_long(hwnd, GWL_EXSTYLE) & WS_EX_NOACTIVATE)
 
 
+MONITOR_DEFAULTTONULL = 0
+SPI_GETWORKAREA = 0x0030
+SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x0001, 0x0004, 0x0010
+user32.MonitorFromPoint.argtypes = (wintypes.POINT, wintypes.DWORD)
+user32.MonitorFromPoint.restype = wintypes.HMONITOR
+user32.SystemParametersInfoW.argtypes = (wintypes.UINT, wintypes.UINT, ctypes.c_void_p,
+                                         wintypes.UINT)
+user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_int, wintypes.UINT)
+
+
+def point_on_screen(x: int, y: int) -> bool:
+    """Vrai si le point est sur l'un des écrans actuellement branchés."""
+    return bool(user32.MonitorFromPoint(wintypes.POINT(x, y), MONITOR_DEFAULTTONULL))
+
+
+def work_area() -> tuple[int, int, int, int]:
+    """Zone utile de l'écran principal (sans la barre des tâches)."""
+    rect = wintypes.RECT()
+    if user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+        return rect.left, rect.top, rect.right, rect.bottom
+    return 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def move_window(hwnd: int, x: int, y: int) -> None:
+    user32.SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+
+
 def root_window(hwnd: int) -> int:
     return user32.GetAncestor(hwnd, GA_ROOT) or hwnd
 

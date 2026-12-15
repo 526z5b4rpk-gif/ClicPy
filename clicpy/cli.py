@@ -173,7 +173,7 @@ def _cmd_idn(args) -> int:
 
 def _cmd_clavier(args) -> int:
     from .clavier import main as clavier_main
-    return clavier_main()
+    return clavier_main(reset=args.reset)
 
 
 def _cmd_gui(args) -> int:
@@ -284,6 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=_cmd_mesure)
 
     s = sub.add_parser("clavier", help="clavier numérique virtuel (tactile)")
+    s.add_argument("--reset", action="store_true",
+                   help="replacer le clavier en bas à droite de l'écran")
     s.set_defaults(func=_cmd_clavier)
 
     s = sub.add_parser("gui", help="interface graphique : mesures en continu et envoi")

@@ -100,5 +100,55 @@ class TestClavier(unittest.TestCase):
             self.assertEqual(fh.read(), "42.0")
 
 
+@unittest.skipUnless(HAS_TK and sys.platform == "win32", "Windows + tkinter")
+class TestPositionEtInstanceUnique(unittest.TestCase):
+    def test_position_hors_ecran_corrigee(self):
+        # Position mémorisée pendant une prise en main à distance (grand écran)
+        import tkinter as tk
+        from clicpy import winapi as w
+        from clicpy.clavier import Keypad
+        root = tk.Tk()
+        pad = Keypad(root, {"position": "+5000+3000"},
+                     settings_file=os.path.join(tempfile.mkdtemp(), "c.json"))
+        try:
+            root.update()
+            x, y = root.winfo_x(), root.winfo_y()
+            self.assertTrue(w.point_on_screen(x + 20, y + 5), (x, y))
+            left, top, right, bottom = w.work_area()
+            self.assertTrue(left <= x < right and top <= y < bottom, (x, y))
+        finally:
+            pad.close()
+
+    def test_relance_ramene_le_clavier(self):
+        from clicpy import winapi as w
+        env = {**os.environ, "APPDATA": tempfile.mkdtemp()}
+        root_dir = os.path.dirname(HERE)
+        first = subprocess.Popen([sys.executable, "-m", "clicpy", "clavier"],
+                                 cwd=root_dir, env=env)
+        try:
+            deadline = time.monotonic() + 15
+            win = None
+            while win is None:
+                self.assertLess(time.monotonic(), deadline, "clavier absent")
+                time.sleep(0.2)
+                win = next((x for x in w.list_windows()
+                            if x.title == "Pavé" and x.pid == first.pid), None)
+            # Le clavier « disparaît » hors de l'écran
+            w.move_window(win.hwnd, 5000, 3000)
+            rect = w.wintypes.RECT()
+            w.user32.GetWindowRect(win.hwnd, w.ctypes.byref(rect))
+            self.assertFalse(w.point_on_screen(rect.left + 20, rect.top + 5))
+            # Relancer : la 2e instance ramène la 1re et s'arrête
+            second = subprocess.run([sys.executable, "-m", "clicpy", "clavier"],
+                                    cwd=root_dir, env=env, timeout=20)
+            self.assertEqual(second.returncode, 0)
+            w.user32.GetWindowRect(win.hwnd, w.ctypes.byref(rect))
+            self.assertTrue(w.point_on_screen(rect.left + 20, rect.top + 5),
+                            (rect.left, rect.top))
+            self.assertIsNone(first.poll(), "la 1re instance doit continuer")
+        finally:
+            first.kill()
+
+
 if __name__ == "__main__":
     unittest.main()
