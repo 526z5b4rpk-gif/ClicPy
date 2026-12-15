@@ -42,6 +42,11 @@ class TestClavier(unittest.TestCase):
         self.pad = Keypad(self.root, {"position": "+700+200", "separator": ","},
                           settings_file=os.path.join(self.tmp, "clavier.json"))
         self.pump(0.5)
+        from clicpy import winapi as w
+        from clicpy.clavier import default_position
+        print(f"  zone utile={w.work_area()} visible(720,205)={w.point_on_screen(720, 205)} "
+              f"defaut={default_position(210, 210)} geometrie={self.root.geometry()} "
+              f"x,y=({self.root.winfo_x()}, {self.root.winfo_y()})", flush=True)
 
     def tearDown(self):
         try:
