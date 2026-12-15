@@ -306,6 +306,40 @@ with ins.Bench(config.instruments) as bench:
 print(v["a"] / v["b"])
 ```
 
+## Clavier numérique virtuel (tactile)
+
+![Clavier ClicPy : tailles petite, moyenne et grande](docs/clavier.png)
+
+Un pavé numérique minuscule, pour saisir une valeur au doigt dans n'importe
+quelle application. Lancez-le par **double-clic sur `clavier.bat`**, ou avec
+`python -m clicpy clavier`.
+
+1. Touchez le champ dans l'application.
+2. Touchez les chiffres : ils s'écrivent directement dans ce champ.
+
+| Touche | Action |
+|---|---|
+| `0`–`9`, `,`, `−` | Chiffres, séparateur décimal, signe moins |
+| `⌫` | Efface un caractère (maintenir pour effacer en continu) |
+| `C` | Efface tout le champ |
+| `⏎` | Entrée (valide la saisie) |
+
+Le clavier ne prend jamais le focus, comme le clavier visuel de Windows :
+l'application garde son champ actif pendant la saisie. Il reste au premier plan
+et n'apparaît pas dans la barre des tâches.
+
+**Appui long** (ou clic droit) sur une touche ouvre le menu des réglages :
+- séparateur décimal (virgule ou point) ;
+- taille des touches : petite (162 px de côté), moyenne (210 px) ou grande
+  (274 px) ;
+- méthode de saisie : « Touches du clavier » pour les applications qui ignorent
+  la saisie Unicode ;
+- premier plan ;
+- quitter.
+
+Les réglages et la position de la fenêtre sont mémorisés
+(`%APPDATA%\ClicPy\clavier.json`).
+
 ## Utilisation depuis Python
 
 ```python
