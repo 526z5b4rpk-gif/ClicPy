@@ -69,6 +69,9 @@ class Keypad:
 
         root.title("Pavé")
         root.resizable(False, False)
+        # Masqué pendant la construction : sous Windows, une fenêtre déjà
+        # affichée garde sa position automatique (« en cascade »)
+        root.withdraw()
         if WINDOWS:
             # Barre de titre fine, pas d'icône dans la barre des tâches
             root.attributes("-toolwindow", True)
@@ -77,8 +80,8 @@ class Keypad:
         self._build_keys()
         self._build_menu()
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.update_idletasks()
         self._place(self.cfg.get("position"))
+        root.deiconify()
         self._apply_window_styles()
         # Réappliqué quand la fenêtre s'affiche réellement
         root.bind("<Map>", lambda e: self._apply_no_activate() if e.widget is root else None)
