@@ -1,0 +1,12 @@
+{
+  "title": "Presets",
+  "series": {
+    "Series A": ["1,234", "2,456", "89,456"],
+    "Series B": ["0,500", "1,000", "1,500", "2,000"],
+    "Series C": [
+      { "label": "Low", "value": "10,25" },
+      { "label": "High", "value": "99,75", "enter": false }
+    ]
+  },
+  "target": { "window": "", "clear": "ctrl-a", "method": "unicode", "enter": true }
+}

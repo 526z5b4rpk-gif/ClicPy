@@ -43,13 +43,29 @@ class TestParsing(unittest.TestCase):
         _data, cfg = pr.load_presets(os.path.join(HERE, "..", "examples", "presets.json"))
         self.assertEqual([b.value for b in cfg.buttons], ["1,234", "2,456", "89,456"])
 
+    def test_series(self):
+        _data, cfg = pr.load_presets(os.path.join(HERE, "..", "examples",
+                                                  "presets_series.json"))
+        self.assertEqual(list(cfg.series), ["Series A", "Series B", "Series C"])
+        self.assertEqual(cfg.selected, "Series A")          # first one by default
+        self.assertEqual([b.value for b in cfg.buttons], ["1,234", "2,456", "89,456"])
+        self.assertTrue(cfg.has_series_choice)
+        cfg = pr.parse_presets({"series": {"A": ["1"], "B": ["2"]}, "selected": "B"})
+        self.assertEqual([b.value for b in cfg.buttons], ["2"])
+        cfg = pr.parse_presets({"series": {"A": ["1"]}, "selected": "gone"})
+        self.assertEqual(cfg.selected, "A")
+        self.assertFalse(pr.parse_presets({"buttons": ["1"]}).has_series_choice)
+
     def test_errors(self):
         for data in ({}, {"buttons": []}, {"buttons": [True]}, {"buttons": [{"label": "x"}]},
                      {"buttons": ["1"], "colour": "red"},
                      {"buttons": [{"value": "1", "window": "x"}]},
                      {"buttons": ["1"], "target": {"x": 1}},
                      {"buttons": ["1"], "target": {"x": 1, "y": 2, "clear": "bogus"}},
-                     {"buttons": ["1"], "columns": "two"}):
+                     {"buttons": ["1"], "columns": "two"},
+                     {"buttons": ["1"], "series": {"A": ["2"]}},
+                     {"series": {}}, {"series": ["1"]}, {"series": {"A": []}},
+                     {"series": {"": ["1"]}}, {"series": {"A": ["1"], "B": [False]}}):
             with self.subTest(data=data), self.assertRaises(pr.PresetsError):
                 pr.parse_presets(data)
 
@@ -86,6 +102,37 @@ class TestWindow(unittest.TestCase):
         self.assertIn("position", data)
 
 
+    def test_series_drop_down(self):
+        path = os.path.join(tempfile.mkdtemp(), "p.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"series": {"A": ["1,234", "2,456"], "B": ["7", "8", "9"]}}, fh)
+        _data, cfg = pr.load_presets(path)
+        root = tk.Tk()
+        app = pr.PresetsApp(root, cfg, path)
+        try:
+            self.assertEqual(list(app.series_box.cget("values")), ["A", "B"])
+            self.assertEqual([b.cget("text") for b in app.buttons], ["1,234", "2,456"])
+            app.series_var.set("B")
+            app.series_box.event_generate("<<ComboboxSelected>>")
+            root.update()
+            self.assertEqual([b.cget("text") for b in app.buttons], ["7", "8", "9"])
+            self.assertEqual([b.value for b in app.cfg.buttons], ["7", "8", "9"])
+        finally:
+            app.close()
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["selected"], "B")   # reopens on B
+        _data, cfg = pr.load_presets(path)
+        self.assertEqual(cfg.selected, "B")
+
+    def test_no_drop_down_for_single_list(self):
+        root = tk.Tk()
+        app = pr.PresetsApp(root, pr.parse_presets({"buttons": ["1"]}))
+        try:
+            self.assertIsNone(app.series_box)
+        finally:
+            app.close()
+
+
 @unittest.skipUnless(HAS_DISPLAY and sys.platform == "win32", "Windows + tkinter")
 class TestRealSend(unittest.TestCase):
     def test_button_types_its_value(self):
@@ -106,11 +153,13 @@ class TestRealSend(unittest.TestCase):
                     time.sleep(0.2)
             time.sleep(0.5)
             cfg = pr.parse_presets({
-                "buttons": ["1,234", "2,456", "89,456"],
+                "series": {"A": ["0"], "B": ["1,234", "2,456", "89,456"]},
                 "target": {"window": title, "x": 60, "y": 35, "enter": True, "delay": 0.2},
                 "position": "+700+200"})
             root = tk.Tk()
             app = pr.PresetsApp(root, cfg)
+            root.update()
+            app.select_series("B")
             root.update()
             app.buttons[2].invoke()
             deadline = time.monotonic() + 15

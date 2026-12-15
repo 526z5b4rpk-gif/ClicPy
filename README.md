@@ -351,7 +351,7 @@ Startup errors are also shown in a window and logged to
 
 ## Preset buttons
 
-![ClicPy presets: one column, field not captured yet, three columns with labels](docs/presets.png)
+![ClicPy presets: three series chosen from the drop-down list](docs/presets.png)
 
 A tiny window built from a JSON file, with one button per predefined value.
 Clicking a button types its value into the target field (click, clear, type),
@@ -381,9 +381,39 @@ python -m clicpy presets my_values.json
 Values are typed exactly as written: `"1,234"` stays `1,234`. The line under
 the buttons shows the target field and the last value sent.
 
+### Several series
+
+Replace `"buttons"` with `"series"` to list several sets of values. A
+drop-down list at the top of the window then chooses the series whose buttons
+are shown (see `examples/presets_series.json`):
+
+```json
+{
+  "title": "Presets",
+  "series": {
+    "Series A": ["1,234", "2,456", "89,456"],
+    "Series B": ["0,500", "1,000", "1,500", "2,000"],
+    "Series C": [
+      { "label": "Low", "value": "10,25" },
+      { "label": "High", "value": "99,75", "enter": false }
+    ]
+  },
+  "target": { "window": "", "clear": "ctrl-a", "method": "unicode", "enter": true }
+}
+```
+
+```bat
+presets.bat examples\presets_series.json
+```
+
+All series share the same target field. The window opens on the series used
+last time (saved as `"selected"` in the file), or on the first one.
+
 | Key | Purpose |
 |---|---|
 | `buttons` | The values: `"1,234"`, or `{"label": "Low", "value": "1,234"}` to show another text. A button can override `enter`, `tab`, `clear`, `method`, `delay`, `interval` |
+| `series` | Instead of `buttons`: `{"series name": [values...], ...}`, chosen with the drop-down list |
+| `selected` | Series shown at startup (saved automatically) |
 | `target` | Where to type: same options as `write` (`window`, `x`, `y`, `clear`, `method`, `enter`, `tab`…). `window`, `x`, `y` are filled in by **⌖ Field** |
 | `title` | Window title (default `Presets`) |
 | `columns` | Number of button columns (default 1) |

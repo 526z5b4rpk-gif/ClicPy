@@ -10,6 +10,14 @@ Example ``presets.json``::
       "target": {"window": "My application", "x": 120, "y": 80, "enter": true}
     }
 
+Several series can be listed instead of "buttons"; a drop-down list then
+selects the series shown::
+
+    "series": {
+      "Series A": ["1,234", "2,456", "89,456"],
+      "Series B": ["0,5", "1,5"]
+    }
+
 The target field can be captured from the window itself (hover + Ctrl); it is
 then saved into the JSON file.
 
@@ -27,13 +35,14 @@ import threading
 import time
 import tkinter as tk
 from dataclasses import dataclass, field
+from tkinter import ttk
 
 from .constants import CLEAR_MODES, TYPE_METHODS
 
 TARGET_KEYS = {"window", "x", "y", "relative", "clear", "enter", "tab", "delay",
                "interval", "method"}
 BUTTON_OPTIONS = TARGET_KEYS - {"window", "x", "y", "relative"}
-KNOWN_KEYS = {"title", "buttons", "target", "columns", "width", "font_size",
+KNOWN_KEYS = {"title", "buttons", "series", "selected", "target", "columns", "width", "font_size",
               "topmost", "position"}
 
 
@@ -50,7 +59,8 @@ class Preset:
 
 @dataclass
 class PresetsConfig:
-    buttons: list[Preset]
+    series: dict[str, list[Preset]]   # series name -> buttons (one "" series if single)
+    selected: str = ""
     title: str = "Presets"
     target: dict = field(default_factory=dict)
     columns: int = 1
@@ -58,6 +68,14 @@ class PresetsConfig:
     font_size: int = 14
     topmost: bool = True
     position: str | None = None
+
+    @property
+    def buttons(self) -> list[Preset]:
+        return self.series[self.selected]
+
+    @property
+    def has_series_choice(self) -> bool:
+        return len(self.series) > 1 or "" not in self.series
 
     @property
     def has_target(self) -> bool:
@@ -80,23 +98,23 @@ def parse_presets(data: dict) -> PresetsConfig:
     unknown = set(data) - KNOWN_KEYS
     if unknown:
         raise PresetsError(f"Unknown option(s): {sorted(unknown)}")
-    raw = data.get("buttons")
-    if not isinstance(raw, list) or not raw:
-        raise PresetsError('Missing "buttons" list, e.g. "buttons": ["1,234", "2,456"]')
-    buttons = []
-    for i, item in enumerate(raw, 1):
-        if isinstance(item, bool):
-            raise PresetsError(f"Button {i}: invalid value {item!r}")
-        if isinstance(item, (str, int, float)):
-            # Strings are kept as written ("1,234" stays "1,234")
-            buttons.append(Preset(str(item), str(item)))
-            continue
-        if not isinstance(item, dict) or "value" not in item:
-            raise PresetsError(f'Button {i}: expected a value or {{"value": ...}}')
-        opts = {k: v for k, v in item.items() if k not in ("label", "value")}
-        _check_options(f"Button {i}", opts, BUTTON_OPTIONS)
-        value = str(item["value"])
-        buttons.append(Preset(str(item.get("label", value)), value, opts))
+    if ("buttons" in data) == ("series" in data):
+        raise PresetsError('Give either "buttons": [...] or "series": {"name": [...], ...}')
+    if "buttons" in data:
+        series = {"": _parse_buttons(data["buttons"], "")}
+    else:
+        raw_series = data["series"]
+        if not isinstance(raw_series, dict) or not raw_series:
+            raise PresetsError('"series" must be an object, e.g. '
+                               '{"Series A": ["1,234"], "Series B": ["5,6"]}')
+        series = {}
+        for name, raw in raw_series.items():
+            if not str(name).strip():
+                raise PresetsError("Series names must not be empty")
+            series[str(name)] = _parse_buttons(raw, f"Series {name!r}, ")
+    selected = str(data.get("selected", ""))
+    if selected not in series:
+        selected = next(iter(series))   # first series by default
 
     target = data.get("target") or {}
     if not isinstance(target, dict):
@@ -111,10 +129,32 @@ def parse_presets(data: dict) -> PresetsConfig:
         font_size = max(6, int(data.get("font_size", 14)))
     except (TypeError, ValueError):
         raise PresetsError("columns, width and font_size must be numbers") from None
-    return PresetsConfig(buttons=buttons, title=str(data.get("title", "Presets")),
+    return PresetsConfig(series=series, selected=selected, title=str(data.get("title", "Presets")),
                          target=dict(target), columns=columns, width=width,
                          font_size=font_size, topmost=bool(data.get("topmost", True)),
                          position=data.get("position"))
+
+
+def _parse_buttons(raw, where: str) -> list[Preset]:
+    if not isinstance(raw, list) or not raw:
+        if not where:
+            raise PresetsError('"buttons" must be a non-empty list, e.g. ["1,234", "2,456"]')
+        raise PresetsError(f'{where}expected a non-empty list, e.g. ["1,234", "2,456"]')
+    buttons = []
+    for i, item in enumerate(raw, 1):
+        if isinstance(item, bool):
+            raise PresetsError(f"{where}button {i}: invalid value {item!r}")
+        if isinstance(item, (str, int, float)):
+            # Strings are kept as written ("1,234" stays "1,234")
+            buttons.append(Preset(str(item), str(item)))
+            continue
+        if not isinstance(item, dict) or "value" not in item:
+            raise PresetsError(f'{where}button {i}: expected a value or {{"value": ...}}')
+        opts = {k: v for k, v in item.items() if k not in ("label", "value")}
+        _check_options(f"{where}button {i}", opts, BUTTON_OPTIONS)
+        value = str(item["value"])
+        buttons.append(Preset(str(item.get("label", value)), value, opts))
+    return buttons
 
 
 def load_presets(path: str) -> tuple[dict, PresetsConfig]:
@@ -169,21 +209,21 @@ class PresetsApp:
         self._poll_id = root.after(100, self._poll)
 
     def _build(self) -> None:
-        frame = tk.Frame(self.root, padx=3, pady=3)
-        frame.pack(fill="both")
-        font = ("Segoe UI", self.cfg.font_size, "bold")
-        cols = self.cfg.columns
-        for i, preset in enumerate(self.cfg.buttons):
-            btn = tk.Button(frame, text=preset.label, font=font, width=self.cfg.width,
-                            bg="#f4f4f4", activebackground="#d0d0d0", relief="groove",
-                            takefocus=0, command=lambda p=preset: self.send(p))
-            btn.grid(row=i // cols, column=i % cols, sticky="nsew", padx=1, pady=1)
-            self.buttons.append(btn)
-        for c in range(cols):
-            frame.grid_columnconfigure(c, weight=1, uniform="b")
-        bottom = tk.Frame(frame)
-        bottom.grid(row=(len(self.cfg.buttons) - 1) // cols + 1, column=0, columnspan=cols,
-                    sticky="ew", pady=(3, 0))
+        outer = self.outer = tk.Frame(self.root, padx=3, pady=3)
+        outer.pack(fill="both")
+        self.series_var = tk.StringVar(value=self.cfg.selected)
+        self.series_box = None
+        if self.cfg.has_series_choice:
+            self.series_box = ttk.Combobox(outer, textvariable=self.series_var,
+                                           values=list(self.cfg.series), state="readonly",
+                                           font=("Segoe UI", 10))
+            self.series_box.pack(fill="x", pady=(0, 3))
+            self.series_box.bind("<<ComboboxSelected>>", lambda e: self.select_series(
+                self.series_var.get()))
+        self.button_frame = tk.Frame(outer)
+        self.button_frame.pack(fill="both")
+        bottom = tk.Frame(outer)
+        bottom.pack(fill="x", pady=(3, 0))
         bottom.grid_columnconfigure(1, weight=1)
         self.capture_button = tk.Button(bottom, text="⌖ Field", takefocus=0,
                                         font=("Segoe UI", 8), command=self.capture)
@@ -191,9 +231,38 @@ class PresetsApp:
         self.status = tk.Label(bottom, text="", font=("Segoe UI", 8), fg="#555555",
                                anchor="w", justify="left")
         self.status.grid(row=0, column=1, sticky="ew", padx=(4, 0))
-        self.root.update_idletasks()
-        self.status.configure(wraplength=max(120, frame.winfo_reqwidth() - 70))
+        self._build_buttons()
         self._show_target()
+
+    def _build_buttons(self) -> None:
+        frame = self.button_frame
+        for child in frame.winfo_children():
+            child.destroy()
+        for c in range(frame.grid_size()[0]):
+            frame.grid_columnconfigure(c, weight=0, uniform="")
+        self.buttons = []
+        font = ("Segoe UI", self.cfg.font_size, "bold")
+        cols = self.cfg.columns
+        state = "disabled" if self.sending or self.capturing else "normal"
+        for i, preset in enumerate(self.cfg.buttons):
+            btn = tk.Button(frame, text=preset.label, font=font, width=self.cfg.width,
+                            bg="#f4f4f4", activebackground="#d0d0d0", relief="groove",
+                            takefocus=0, state=state, command=lambda p=preset: self.send(p))
+            btn.grid(row=i // cols, column=i % cols, sticky="nsew", padx=1, pady=1)
+            self.buttons.append(btn)
+        for c in range(min(cols, len(self.buttons))):
+            frame.grid_columnconfigure(c, weight=1, uniform="b")
+        self.root.update_idletasks()
+        self.status.configure(wraplength=max(120, self.outer.winfo_reqwidth() - 70))
+        self.root.geometry("")  # shrink or grow to the new buttons
+
+    def select_series(self, name: str) -> None:
+        """Show the buttons of another series."""
+        if name not in self.cfg.series or name == self.cfg.selected:
+            return
+        self.cfg.selected = name
+        self.series_var.set(name)
+        self._build_buttons()
 
     def _place(self, position) -> None:
         m = re.match(r"^\+?(-?\d+)\+(-?\d+)$", str(position or "").strip())
@@ -274,6 +343,8 @@ class PresetsApp:
     def _set_buttons(self, state: str) -> None:
         for btn in self.buttons + [self.capture_button]:
             btn.configure(state=state)
+        if self.series_box is not None:
+            self.series_box.configure(state="readonly" if state == "normal" else "disabled")
 
     # ---------------------------------------------------------- event loop
     def _poll(self) -> None:
@@ -308,9 +379,14 @@ class PresetsApp:
     def close(self) -> None:
         if self.path:
             try:
+                changes = {}
                 position = f"+{self.root.winfo_x()}+{self.root.winfo_y()}"
                 if position != self.cfg.position:
-                    update_file(self.path, position=position)
+                    changes["position"] = position
+                if self.cfg.has_series_choice:
+                    changes["selected"] = self.cfg.selected   # reopen on the same series
+                if changes:
+                    update_file(self.path, **changes)
             except (OSError, ValueError, tk.TclError):
                 pass
         try:
