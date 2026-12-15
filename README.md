@@ -217,7 +217,10 @@ envoi : n'utilisez pas le PC pendant ce temps.
 
 ### Interface graphique
 
-![Interface ClicPy – Mesures](docs/interface.png)
+![Interface ClicPy : réglages repliés et dépliés](docs/interface.png)
+
+Une fenêtre étroite, en une seule colonne, à placer à côté de l'autre logiciel.
+Elle reste au premier plan (option désactivable).
 
 Lancez-la par **double-clic sur `interface.bat`**, qui utilise `.venv` s'il
 existe et n'ouvre pas de console. Vous pouvez aussi taper :
@@ -227,21 +230,21 @@ python -m clicpy gui
 python -m clicpy gui exemples\mesure.json      :: avec des réglages de départ
 ```
 
-1. Saisissez les adresses VISA des deux appareils et, si besoin, la fonction
-   (« Face avant » garde le réglage de l'appareil), puis **▶ Démarrer**.
-   Le modèle détecté s'affiche, et les deux mesures et le résultat se mettent
-   à jour en continu.
-2. **Relever le champ…** : survolez le champ cible dans l'autre logiciel et
-   appuyez sur **Ctrl**. La fenêtre et les coordonnées sont remplies
-   automatiquement.
-3. **Envoyer A**, **Envoyer B** ou **Envoyer Résultat** écrit la dernière
-   valeur affichée (sans unité, avec le séparateur choisi) dans le champ.
+1. **⚙** affiche les réglages : adresses VISA des deux appareils, fonction
+   (« Face avant » garde le réglage de l'appareil), formule, décimales, champ
+   cible. **Relever (survol + Ctrl)** : survolez le champ cible dans l'autre
+   logiciel et appuyez sur **Ctrl**.
+2. **▶ Démarrer** : A, B et le résultat se mettent à jour en continu. Le modèle
+   détecté s'affiche au-dessus de chaque mesure.
+3. **Cliquez sur une valeur** pour l'envoyer dans le champ. Elle part sans
+   unité, avec le séparateur choisi.
+4. **⚙** replie les réglages : il ne reste que les trois valeurs.
 
-La formule, les décimales et le séparateur se modifient en direct. Un appareil
-en erreur (déconnexion, OVLD) est signalé en rouge sous sa mesure : l'autre
-continue d'être affiché, et le bouton d'envoi correspondant est grisé. Les
-réglages sont mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`),
-et **Ouvrir… / Enregistrer…** lit et écrit le même format que `mesure.json`.
+Un appareil en erreur (déconnexion, OVLD) est signalé en rouge sous sa valeur,
+qui devient grisée. L'autre appareil continue d'être affiché. Les réglages sont
+mémorisés à la fermeture (`%APPDATA%\ClicPy\interface.json`), et l'interface
+s'ouvre ensuite directement en version repliée. **Ouvrir… / Enregistrer…**
+utilisent le même format que `mesure.json`.
 
 ### Depuis Python
 

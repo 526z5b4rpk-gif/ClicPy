@@ -104,141 +104,194 @@ class App:
         self.backend = ""
         self._extra: dict[str, dict] = {}     # options avancées (range, nplc...)
         self._fmt_extra: dict = {}
+        self._ui: dict = {}
 
-        root.title("ClicPy – Mesures")
-        root.minsize(620, 0)
+        root.title("ClicPy")
+        root.resizable(False, False)
         self._build()
         self.load_settings(settings or DEFAULT_SETTINGS)
+        # Réglages repliés dès que les appareils sont configurés
+        configured = settings is not None and any(
+            v.get().strip() for v in self.resource_vars.values())
+        self.toggle_settings(show=not configured or self._ui.get("settings_open", False))
+        self._apply_topmost()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._poll_id = root.after(100, self._poll)
 
     # ------------------------------------------------------------------ UI
     def _build(self) -> None:
+        """Une seule colonne étroite : les valeurs en haut (un clic = envoi),
+        les réglages repliables en dessous."""
         root = self.root
         style = ttk.Style(root)
-        style.configure("Value.TLabel", font=("Segoe UI", 22, "bold"))
-        style.configure("Result.TLabel", font=("Segoe UI", 22, "bold"), foreground="#0b5394")
-        style.configure("Error.TLabel", foreground="#b00020")
-        style.configure("Small.TLabel", foreground="#555555")
-        pad = {"padx": 6, "pady": 3}
+        style.configure("Value.TButton", font=("Segoe UI", 15, "bold"), padding=(4, 2))
+        style.configure("Result.TButton", font=("Segoe UI", 15, "bold"), padding=(4, 2),
+                        foreground="#0b5394")
+        style.configure("Caption.TLabel", font=("Segoe UI", 9, "bold"))
+        style.configure("Small.TLabel", foreground="#555555", font=("Segoe UI", 8))
+        style.configure("Error.TLabel", foreground="#b00020", font=("Segoe UI", 8))
+        style.configure("Tool.TButton", padding=(2, 1))
+        width = 13  # largeur des valeurs, en caractères (police 15 pt)
+        wrap = 210  # largeur des messages, en pixels
 
-        main = ttk.Frame(root, padding=8)
+        main = ttk.Frame(root, padding=(6, 4, 6, 6))
         main.grid(sticky="nsew")
         root.columnconfigure(0, weight=1)
         main.columnconfigure(0, weight=1)
 
-        # --- Appareils
-        box = ttk.LabelFrame(main, text="Appareils", padding=6)
-        box.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        box.columnconfigure(1, weight=1)
-        for col, text in enumerate(("", "Adresse VISA", "Fonction", "Modèle")):
-            ttk.Label(box, text=text, style="Small.TLabel").grid(row=0, column=col, sticky="w", **pad)
-        self.resource_vars, self.function_vars, self.idn_labels = {}, {}, {}
-        for row, name in enumerate(NAMES, 1):
-            ttk.Label(box, text=name.upper(), font=("Segoe UI", 10, "bold")).grid(
-                row=row, column=0, **pad)
-            var = tk.StringVar()
-            ttk.Entry(box, textvariable=var, width=34).grid(row=row, column=1, sticky="ew", **pad)
-            fvar = tk.StringVar(value=FRONT_PANEL)
-            ttk.Combobox(box, textvariable=fvar, values=FUNCTION_CHOICES, width=10,
-                         state="readonly").grid(row=row, column=2, **pad)
-            idn = ttk.Label(box, text="—", style="Small.TLabel", width=22)
-            idn.grid(row=row, column=3, sticky="w", **pad)
-            self.resource_vars[name], self.function_vars[name] = var, fvar
-            self.idn_labels[name] = idn
+        # --- Barre d'outils : démarrer / arrêter, réglages
+        bar = ttk.Frame(main)
+        bar.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        bar.columnconfigure(0, weight=1)
+        self.run_button = ttk.Button(bar, text="▶ Démarrer", command=self.toggle_run)
+        self.run_button.grid(row=0, column=0, sticky="ew")
+        self.settings_button = ttk.Button(bar, text="⚙", width=3, style="Tool.TButton",
+                                          command=self.toggle_settings)
+        self.settings_button.grid(row=0, column=1, padx=(4, 0))
 
-        line = ttk.Frame(box)
-        line.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-        ttk.Label(line, text="Intervalle (s)").pack(side="left", padx=6)
-        self.interval_var = tk.StringVar()
-        ttk.Spinbox(line, textvariable=self.interval_var, from_=0.1, to=3600,
-                    increment=0.5, width=6).pack(side="left")
-        self.stop_button = ttk.Button(line, text="■ Arrêter", command=self.stop,
-                                      state="disabled")
-        self.stop_button.pack(side="right", padx=6)
-        self.start_button = ttk.Button(line, text="▶ Démarrer", command=self.start)
-        self.start_button.pack(side="right")
-
-        # --- Mesures
-        box = ttk.LabelFrame(main, text="Mesures", padding=6)
-        box.grid(row=1, column=0, sticky="ew", pady=(0, 6))
-        box.columnconfigure(1, weight=1)
-        self.value_labels, self.error_labels, self.send_buttons = {}, {}, {}
-        titles = {"a": "Mesure A", "b": "Mesure B", "result": "Résultat"}
+        # --- Valeurs : cliquer sur une valeur l'envoie
+        self.value_labels, self.error_labels, self.idn_labels = {}, {}, {}
+        titles = {"a": "A", "b": "B", "result": "A / B"}
+        self._captions = {}
         for row, key in enumerate(KEYS):
-            r = row * 2
-            ttk.Label(box, text=titles[key], width=10).grid(row=r, column=0, sticky="w", **pad)
-            val = ttk.Label(box, text="—", anchor="e", width=16,
-                            style="Result.TLabel" if key == "result" else "Value.TLabel")
-            val.grid(row=r, column=1, sticky="ew", **pad)
-            btn = ttk.Button(box, text=f"Envoyer {titles[key].split()[-1]}",
-                             command=lambda k=key: self.send(k), state="disabled", width=16)
-            btn.grid(row=r, column=2, sticky="e", **pad)
-            err = ttk.Label(box, text="", style="Error.TLabel", wraplength=560)
-            err.grid(row=r + 1, column=0, columnspan=3, sticky="w", padx=6)
-            self.value_labels[key], self.error_labels[key] = val, err
-            self.send_buttons[key] = btn
+            block = ttk.Frame(main)
+            block.grid(row=1 + row, column=0, sticky="ew", pady=(2, 0))
+            block.columnconfigure(1, weight=1)
+            cap = ttk.Label(block, text=titles[key], style="Caption.TLabel")
+            cap.grid(row=0, column=0, sticky="w")
+            self._captions[key] = cap
+            if key in NAMES:
+                idn = ttk.Label(block, text="", style="Small.TLabel")
+                idn.grid(row=0, column=1, sticky="e")
+                self.idn_labels[key] = idn
+            btn = ttk.Button(block, text="—", width=width, state="disabled",
+                             style="Result.TButton" if key == "result" else "Value.TButton",
+                             command=lambda k=key: self.send(k))
+            btn.grid(row=1, column=0, columnspan=2, sticky="ew")
+            err = ttk.Label(block, text="", style="Error.TLabel", wraplength=wrap)
+            err.grid(row=2, column=0, columnspan=2, sticky="w")
+            self.value_labels[key], self.error_labels[key] = btn, err
+        # Les valeurs sont elles-mêmes les boutons d'envoi
+        self.send_buttons = self.value_labels
 
-        calc = ttk.Frame(box)
-        calc.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(6, 0))
-        ttk.Label(calc, text="Formule").pack(side="left", padx=6)
+        self.status = ttk.Label(main, text="Cliquez sur une valeur pour l'envoyer.",
+                                style="Small.TLabel", wraplength=wrap)
+        self.status.grid(row=4, column=0, sticky="w", pady=(4, 0))
+
+        # --- Réglages (repliables) : libellé à gauche, champ à droite
+        sf = self.settings_frame = ttk.Frame(main)
+        sf.grid(row=5, column=0, sticky="ew", pady=(4, 0))
+        sf.columnconfigure(1, weight=1)
+        r = 0
+
+        def section(text):
+            nonlocal r
+            ttk.Separator(sf).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(5, 1))
+            ttk.Label(sf, text=text, style="Caption.TLabel").grid(
+                row=r + 1, column=0, columnspan=2, sticky="w")
+            r += 2
+
+        def row(text, factory):
+            nonlocal r
+            ttk.Label(sf, text=text, style="Small.TLabel").grid(
+                row=r, column=0, sticky="w", padx=(0, 4))
+            w = factory(sf)
+            w.grid(row=r, column=1, sticky="ew", pady=1)
+            r += 1
+            return w
+
+        def pair(left_text, left, right_text, right):
+            """Deux petits champs sur la même ligne."""
+            def factory(parent):
+                f = ttk.Frame(parent)
+                left(f).pack(side="left")
+                ttk.Label(f, text=right_text, style="Small.TLabel").pack(side="left", padx=(8, 4))
+                right(f).pack(side="left")
+                return f
+            return row(left_text, factory)
+
+        def combo(var, values, width=None):
+            return lambda p: ttk.Combobox(p, textvariable=var, values=values,
+                                          state="readonly", width=width or 12)
+
+        self.resource_vars, self.function_vars = {}, {}
+        section("Appareils (adresse VISA, fonction)")
+        for name in NAMES:
+            var, fvar = tk.StringVar(), tk.StringVar(value=FRONT_PANEL)
+            row(name.upper(), lambda p, v=var: ttk.Entry(p, textvariable=v, width=24))
+            row("", combo(fvar, FUNCTION_CHOICES))
+            fvar.trace_add("write", lambda *_: self._refresh_values())
+            self.resource_vars[name], self.function_vars[name] = var, fvar
+
+        section("Calcul")
         self.formula_var = tk.StringVar()
-        ttk.Entry(calc, textvariable=self.formula_var, width=16).pack(side="left")
-        ttk.Label(calc, text="Décimales").pack(side="left", padx=(12, 6))
-        self.decimals_var = tk.StringVar()
-        ttk.Spinbox(calc, textvariable=self.decimals_var, from_=0, to=12,
-                    width=4).pack(side="left")
-        ttk.Label(calc, text="Séparateur").pack(side="left", padx=(12, 6))
-        self.separator_var = tk.StringVar()
-        ttk.Combobox(calc, textvariable=self.separator_var, values=(",", "."),
-                     width=3, state="readonly").pack(side="left")
+        row("Formule", lambda p: ttk.Entry(p, textvariable=self.formula_var, width=12))
+        self.decimals_var, self.separator_var = tk.StringVar(), tk.StringVar()
+        pair("Décimales", lambda p: ttk.Spinbox(p, textvariable=self.decimals_var,
+                                                from_=0, to=12, width=3),
+             "Sép.", combo(self.separator_var, (",", "."), width=2))
+        self.interval_var = tk.StringVar()
+        row("Intervalle (s)", lambda p: ttk.Spinbox(p, textvariable=self.interval_var,
+                                                    from_=0.1, to=3600, increment=0.5,
+                                                    width=5))
         for var in (self.formula_var, self.decimals_var, self.separator_var):
             var.trace_add("write", lambda *_: self._refresh_values())
 
-        # --- Champ cible
-        box = ttk.LabelFrame(main, text="Champ où envoyer la valeur", padding=6)
-        box.grid(row=2, column=0, sticky="ew", pady=(0, 6))
-        box.columnconfigure(1, weight=1)
-        ttk.Label(box, text="Fenêtre").grid(row=0, column=0, sticky="w", **pad)
+        section("Champ où envoyer")
         self.window_var = tk.StringVar()
-        ttk.Entry(box, textvariable=self.window_var).grid(row=0, column=1, columnspan=4,
-                                                          sticky="ew", **pad)
-        self.capture_button = ttk.Button(box, text="Relever le champ…",
-                                         command=self.capture)
-        self.capture_button.grid(row=0, column=5, **pad)
-
-        ttk.Label(box, text="X").grid(row=1, column=0, sticky="w", **pad)
-        xy = ttk.Frame(box)
-        xy.grid(row=1, column=1, sticky="w")
+        row("Fenêtre", lambda p: ttk.Entry(p, textvariable=self.window_var, width=12))
         self.x_var, self.y_var = tk.StringVar(), tk.StringVar()
-        ttk.Entry(xy, textvariable=self.x_var, width=6).pack(side="left", padx=(6, 0))
-        ttk.Label(xy, text="Y").pack(side="left", padx=(12, 6))
-        ttk.Entry(xy, textvariable=self.y_var, width=6).pack(side="left")
-
-        opts = ttk.Frame(box)
-        opts.grid(row=2, column=0, columnspan=6, sticky="w", pady=(2, 0))
-        ttk.Label(opts, text="Effacement").pack(side="left", padx=6)
-        self.clear_var = tk.StringVar()
-        ttk.Combobox(opts, textvariable=self.clear_var, values=CLEAR_MODES, width=9,
-                     state="readonly").pack(side="left")
-        ttk.Label(opts, text="Saisie").pack(side="left", padx=(12, 6))
-        self.method_var = tk.StringVar()
-        ttk.Combobox(opts, textvariable=self.method_var, values=TYPE_METHODS, width=8,
-                     state="readonly").pack(side="left")
+        pair("X", lambda p: ttk.Entry(p, textvariable=self.x_var, width=5),
+             "Y", lambda p: ttk.Entry(p, textvariable=self.y_var, width=5))
+        self.capture_button = ttk.Button(sf, text="Relever (survol + Ctrl)",
+                                         command=self.capture)
+        self.capture_button.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(2, 1))
+        r += 1
+        self.clear_var, self.method_var = tk.StringVar(), tk.StringVar()
+        row("Effacement", combo(self.clear_var, CLEAR_MODES))
+        row("Saisie", combo(self.method_var, TYPE_METHODS))
         self.enter_var, self.tab_var = tk.BooleanVar(), tk.BooleanVar()
-        ttk.Checkbutton(opts, text="Entrée après", variable=self.enter_var).pack(
-            side="left", padx=(12, 0))
-        ttk.Checkbutton(opts, text="Tab après", variable=self.tab_var).pack(
-            side="left", padx=(8, 0))
 
-        # --- Barre du bas
-        bottom = ttk.Frame(main)
-        bottom.grid(row=3, column=0, sticky="ew")
-        bottom.columnconfigure(0, weight=1)
-        self.status = ttk.Label(bottom, text="Prêt.", style="Small.TLabel", wraplength=440)
-        self.status.grid(row=0, column=0, sticky="w")
-        ttk.Button(bottom, text="Ouvrir…", command=self.open_file).grid(row=0, column=1, padx=3)
-        ttk.Button(bottom, text="Enregistrer…", command=self.save_file).grid(row=0, column=2)
+        def checks(parent):
+            f = ttk.Frame(parent)
+            ttk.Checkbutton(f, text="Entrée", variable=self.enter_var).pack(side="left")
+            ttk.Checkbutton(f, text="Tab", variable=self.tab_var).pack(side="left", padx=(8, 0))
+            return f
+        row("Après", checks)
+
+        ttk.Separator(sf).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(5, 1))
+        r += 1
+        self.topmost_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(sf, text="Toujours au premier plan", variable=self.topmost_var,
+                        command=self._apply_topmost).grid(row=r, column=0, columnspan=2,
+                                                          sticky="w")
+        r += 1
+        f = ttk.Frame(sf)
+        f.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(3, 0))
+        f.columnconfigure((0, 1), weight=1)
+        ttk.Button(f, text="Ouvrir…", command=self.open_file).grid(row=0, column=0, sticky="ew")
+        ttk.Button(f, text="Enregistrer…", command=self.save_file).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
+        self.settings_visible = True
+
+    def toggle_settings(self, show: bool | None = None) -> None:
+        """Affiche ou masque les réglages ; la fenêtre se réduit d'autant."""
+        show = (not self.settings_visible) if show is None else show
+        if show:
+            self.settings_frame.grid()
+        else:
+            self.settings_frame.grid_remove()
+        self.settings_visible = show
+        self.root.geometry("")  # laisse la fenêtre reprendre sa taille minimale
+
+    def toggle_run(self) -> None:
+        if self.worker is None:
+            self.start()
+        else:
+            self.stop()
+
+    def _apply_topmost(self) -> None:
+        self.root.attributes("-topmost", bool(self.topmost_var.get()))
 
     # ------------------------------------------------------------ réglages
     def load_settings(self, data: dict) -> None:
@@ -249,6 +302,9 @@ class App:
             else:
                 merged[key] = value
         self.backend = merged.get("backend", "")
+        self._ui = dict(merged.get("interface", {}))
+        if hasattr(self, "topmost_var"):
+            self.topmost_var.set(bool(self._ui.get("topmost", True)))
         for name in NAMES:
             inst = merged["instruments"].get(name, {})
             if isinstance(inst, str):
@@ -296,6 +352,8 @@ class App:
                 "interval": _to_float(self.interval_var.get(), 0.5)}
         if self.backend:
             data["backend"] = self.backend
+        data["interface"] = {"topmost": bool(self.topmost_var.get()),
+                             "settings_open": bool(self.settings_visible)}
         return data
 
     def _format(self) -> ins.FormatConfig:
@@ -338,6 +396,7 @@ class App:
             return
         settings["instruments"] = active
         settings.pop("target")
+        settings.pop("interface", None)
         try:
             config = ins.parse_config({**settings, "formula": "0"})
         except ins.ConfigError as exc:
@@ -348,18 +407,17 @@ class App:
             self.error_labels[key].configure(text="")
         self._refresh_values()
         for name in NAMES:
-            self.idn_labels[name].configure(text="connexion..." if name in active else "—")
+            self.idn_labels[name].configure(text="connexion..." if name in active else "")
         self.worker = MeasureWorker(config.instruments, config.backend,
                                     max(config.interval, 0.05), self.events)
         self.worker.start()
-        self.start_button.configure(state="disabled")
-        self.stop_button.configure(state="normal")
+        self.run_button.configure(text="■ Arrêter")
         self.set_status("Connexion aux appareils...")
 
     def stop(self) -> None:
         if self.worker:
             self.worker.stop()
-            self.stop_button.configure(state="disabled")
+            self.run_button.configure(state="disabled")
             self.set_status("Arrêt en cours...")
 
     # --------------------------------------------------------------- envoi
@@ -424,7 +482,7 @@ class App:
         if kind == "connected":
             for name, idn in event[1].items():
                 self.idn_labels[name].configure(text=short_model(idn))
-            self.set_status("Mesure en cours.")
+            self.set_status("Cliquez sur une valeur pour l'envoyer.")
         elif kind == "connect_error":
             self.set_status(event[1], error=True)
         elif kind == "values":
@@ -439,18 +497,17 @@ class App:
             self._refresh_values()
         elif kind == "stopped":
             self.worker = None
-            self.start_button.configure(state="normal")
-            self.stop_button.configure(state="disabled")
+            self.run_button.configure(text="▶ Démarrer", state="normal")
             for name in NAMES:
-                self.idn_labels[name].configure(text="—")
+                self.idn_labels[name].configure(text="")
             self.latest = {k: None for k in KEYS}
             self._refresh_values()
             if not self.status.cget("text").startswith("Erreur"):
                 self.set_status("Mesure arrêtée.")
         elif kind == "sent":
             self.sending = False
-            names = {"a": "Mesure A", "b": "Mesure B", "result": "Résultat"}
-            self.set_status(f"{names[event[1]]} envoyé : {event[2]}  "
+            names = {"a": "A", "b": "B", "result": "Résultat"}
+            self.set_status(f"{names[event[1]]} envoyé : {event[2]} "
                             f"({time.strftime('%H:%M:%S')})")
             self._update_buttons()
         elif kind == "send_error":
@@ -468,12 +525,13 @@ class App:
                 self.x_var.set(str(point.x))
                 self.y_var.set(str(point.y))
                 self.set_status(f"Champ relevé : {point.window!r}, x={point.x}, y={point.y}")
-            # l'interface repasse devant après le relevé
+            self._apply_topmost()
             self.root.lift()
 
     def _refresh_values(self) -> None:
         """Recalcule le résultat et met à jour l'affichage."""
         fmt = self._format()
+        self._captions["result"].configure(text=self.formula_var.get().strip() or "a / b")
         values = {n: self.latest[n] for n in NAMES if self.latest[n] is not None}
         formula = self.formula_var.get().strip() or "a / b"
         result, error = None, ""

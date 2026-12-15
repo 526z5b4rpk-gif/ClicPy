@@ -136,7 +136,8 @@ def parse_config(data: dict) -> MeasureConfig:
             raise ConfigError(f"target : method doit être parmi {TYPE_METHODS}")
 
     known = {"instruments", "formula", "format", "target", "interval", "count",
-             "csv", "backend"}
+             "csv", "backend",
+             "interface"}  # réglages de l'interface graphique, ignorés ici
     unknown = set(data) - known
     if unknown:
         raise ConfigError(f"Option(s) inconnue(s) : {sorted(unknown)}")
