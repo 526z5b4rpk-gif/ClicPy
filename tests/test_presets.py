@@ -191,10 +191,14 @@ class TestBatchFile(unittest.TestCase):
         shutil.copy(os.path.join(root, "examples", "presets_series.json"),
                     os.path.join(tmp, "examples"))
         out = os.path.join(tmp, "args.txt")
-        # Stub "pythonw": records the arguments it received
-        with open(os.path.join(tmp, "pythonw.bat"), "w") as fh:
-            fh.write(f'@echo %* > "{out}"\r\n')
-        env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]}
+        # Fake "clicpy" package next to the .bat (python -m looks in the current
+        # folder first): the real pythonw runs it, and it records its arguments
+        os.makedirs(os.path.join(tmp, "clicpy"))
+        open(os.path.join(tmp, "clicpy", "__init__.py"), "w").close()
+        with open(os.path.join(tmp, "clicpy", "__main__.py"), "w") as fh:
+            fh.write(f"import json, sys\njson.dump(sys.argv[1:], open({out!r}, 'w'))\n")
+        env = {**os.environ,
+               "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"]}
         subprocess.run(["cmd", "/c", "presets.bat", *args], cwd=tmp, env=env, timeout=30)
         deadline = time.monotonic() + 15
         while not os.path.exists(out) or not os.path.getsize(out):
@@ -202,17 +206,17 @@ class TestBatchFile(unittest.TestCase):
             time.sleep(0.1)
         time.sleep(0.2)
         with open(out) as fh:
-            return tmp, fh.read().strip()
+            return tmp, json.load(fh)
 
     def test_default_file_has_series(self):
         tmp, args = self.run_bat()
-        self.assertEqual(args, '-m clicpy presets "presets.json"')
+        self.assertEqual(args, ["presets", "presets.json"])
         _data, cfg = pr.load_presets(os.path.join(tmp, "presets.json"))
         self.assertTrue(cfg.has_series_choice)
 
     def test_other_file(self):
         tmp, args = self.run_bat("my values.json")
-        self.assertEqual(args, '-m clicpy presets "my values.json"')
+        self.assertEqual(args, ["presets", "my values.json"])
         self.assertFalse(os.path.exists(os.path.join(tmp, "presets.json")))
 
 
