@@ -178,5 +178,43 @@ class TestRealSend(unittest.TestCase):
                 proc.kill()
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows only")
+class TestBatchFile(unittest.TestCase):
+    """presets.bat with no argument creates presets.json from the series example."""
+
+    def run_bat(self, *args):
+        import shutil
+        root = os.path.dirname(HERE)
+        tmp = tempfile.mkdtemp()
+        shutil.copy(os.path.join(root, "presets.bat"), tmp)
+        os.makedirs(os.path.join(tmp, "examples"))
+        shutil.copy(os.path.join(root, "examples", "presets_series.json"),
+                    os.path.join(tmp, "examples"))
+        out = os.path.join(tmp, "args.txt")
+        # Stub "pythonw": records the arguments it received
+        with open(os.path.join(tmp, "pythonw.bat"), "w") as fh:
+            fh.write(f'@echo %* > "{out}"\r\n')
+        env = {**os.environ, "PATH": tmp + os.pathsep + os.environ["PATH"]}
+        subprocess.run(["cmd", "/c", "presets.bat", *args], cwd=tmp, env=env, timeout=30)
+        deadline = time.monotonic() + 15
+        while not os.path.exists(out) or not os.path.getsize(out):
+            self.assertLess(time.monotonic(), deadline, "pythonw was not started")
+            time.sleep(0.1)
+        time.sleep(0.2)
+        with open(out) as fh:
+            return tmp, fh.read().strip()
+
+    def test_default_file_has_series(self):
+        tmp, args = self.run_bat()
+        self.assertEqual(args, '-m clicpy presets "presets.json"')
+        _data, cfg = pr.load_presets(os.path.join(tmp, "presets.json"))
+        self.assertTrue(cfg.has_series_choice)
+
+    def test_other_file(self):
+        tmp, args = self.run_bat("my values.json")
+        self.assertEqual(args, '-m clicpy presets "my values.json"')
+        self.assertFalse(os.path.exists(os.path.join(tmp, "presets.json")))
+
+
 if __name__ == "__main__":
     unittest.main()

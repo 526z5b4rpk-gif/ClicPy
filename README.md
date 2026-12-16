@@ -365,8 +365,11 @@ exactly like `write`.
 }
 ```
 
-Start it by **double-clicking `presets.bat`** (it opens `examples\presets.json`),
-or with your own file:
+Start it by **double-clicking `presets.bat`**. It opens `presets.json` in the
+project folder; the first time, this file is created from
+`examples\presets_series.json` (three series in a drop-down list). Edit
+`presets.json` to put your own values: it is yours, git ignores it, so
+updating ClicPy never overwrites it. To use another file:
 
 ```bat
 presets.bat my_values.json
