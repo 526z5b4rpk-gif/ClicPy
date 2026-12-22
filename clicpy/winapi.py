@@ -764,6 +764,11 @@ def set_clipboard_text(text: str) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
 
 
+def clear_clipboard() -> None:
+    with _Clipboard():
+        user32.EmptyClipboard()
+
+
 def paste_text(text: str, restore: bool = True, settle: float = 0.15) -> None:
     """Paste ``text`` through the clipboard (Ctrl+V).
 

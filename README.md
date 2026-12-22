@@ -323,6 +323,30 @@ Start it by **double-clicking `keypad.bat`**, or with
 | `⌫` | Deletes one character (hold to keep deleting) |
 | `C` | Clears the whole field |
 | `⏎` | Enter (confirms the input) |
+| `+0,001` `+0,01` `+0,1` | Add a step to the number in the field |
+| `−0,001` `−0,01` `−0,1` | Subtract a step from the number in the field |
+| `⟳` | Read the field again and adapt the steps to its decimals |
+
+### Increment buttons
+
+The two rows under the keypad change the number already in the field. The
+three steps follow the number of decimals of that number:
+
+| Number in the field | Steps |
+|---|---|
+| `1,234` | `0,001`, `0,01`, `0,1` |
+| `12,5` | `0,1`, `1`, `10` |
+| `1234` | `1`, `10`, `100` |
+
+Each + or − press reads the field (Ctrl+A, Ctrl+C), computes the new value
+exactly (no rounding error: `1,234 + 0,01 = 1,244`) and types it in place.
+The result keeps the decimals and the separator of the field, and any text
+around the number (`1,234 V` becomes `1,244 V`). An empty field counts as 0.
+The step labels update after each press; tap **⟳** to update them before the
+first press, for example after selecting another field. The clipboard
+content is put back afterwards.
+
+The increment rows can be hidden from the menu ("Increment buttons").
 
 The keypad never takes the focus, like the Windows on-screen keyboard: the
 application keeps its field active while you type. It stays on top and does
@@ -330,7 +354,9 @@ not appear in the taskbar.
 
 A **long press** (or right-click) on a key opens the settings menu:
 - decimal separator (comma or dot);
-- key size: small (162 px square), medium (210 px) or large (274 px);
+- key size: small (162 × 214 px), medium (210 × 278 px) or large (274 × 364 px),
+  or 162, 210 and 274 px square without the increment buttons;
+- increment buttons (+ / −): show or hide the two rows;
 - typing method: "Keyboard keys" for applications that ignore Unicode input;
 - always on top;
 - quit.

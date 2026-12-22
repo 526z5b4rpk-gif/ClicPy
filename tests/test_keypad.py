@@ -18,6 +18,27 @@ except ImportError:
     HAS_TK = False
 
 
+@unittest.skipUnless(HAS_TK, "tkinter")
+class TestIncrementMath(unittest.TestCase):
+    def test_steps_follow_decimals(self):
+        from clicpy.keypad import step_label
+        self.assertEqual([step_label(i, 3, ",") for i in range(3)], ["0,001", "0,01", "0,1"])
+        self.assertEqual([step_label(i, 0, ",") for i in range(3)], ["1", "10", "100"])
+        self.assertEqual([step_label(i, 1, ".") for i in range(3)], ["0.1", "1", "10"])
+
+    def test_apply_step(self):
+        from clicpy.keypad import apply_step
+        cases = [("1.234", 0, 1, "1.235"), ("1.234", 2, -1, "1.134"),
+                 ("1234", 1, 1, "1244"), ("1234", 2, -1, "1134"),
+                 ("1,234 V", 1, 1, "1,244 V"), ("0,001", 0, -1, "0,000"),
+                 ("-0,05", 1, 1, "0,05"), ("5", 0, -1, "4"), ("", 0, 1, "0,001")]
+        for text, index, direction, expected in cases:
+            with self.subTest(text=text, index=index, direction=direction):
+                self.assertEqual(apply_step(text, index, direction)[0], expected)
+        with self.assertRaises(ValueError):
+            apply_step("abc", 0, 1)
+
+
 @unittest.skipUnless(HAS_TK and sys.platform == "win32", "Windows + tkinter")
 class TestKeypad(unittest.TestCase):
     def setUp(self):
@@ -95,6 +116,39 @@ class TestKeypad(unittest.TestCase):
         self.proc.wait(timeout=10)
         with open(self.out, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "1,7")
+
+    def test_increment_buttons(self):
+        import clicpy
+        from clicpy import winapi as w
+        w.set_clipboard_text("clipboard kept")
+        clicpy.click(self.title, 60, 35)
+        self.pump(0.3)
+        for action in ("clear", "1", "sep", "2", "3", "4", "read"):
+            self.tap(action)
+        self.assertEqual(self.pad.buttons["inc0"].cget("text"), "+0,001")
+        self.assertEqual(self.pad.buttons["dec2"].cget("text"), "−0,1")
+        self.tap("inc1")                      # 1,234 + 0,01  = 1,244
+        self.tap("dec2")                      # 1,244 - 0,1   = 1,144
+        self.tap("inc0")                      # 1,144 + 0,001 = 1,145
+        self.assertEqual(w.get_clipboard_text(), "clipboard kept")
+        self.tap("enter")
+        self.proc.wait(timeout=10)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "1,145")
+
+    def test_increment_integer(self):
+        import clicpy
+        clicpy.click(self.title, 60, 35)
+        self.pump(0.3)
+        for action in ("clear", "1", "2", "3", "4", "read"):
+            self.tap(action)
+        self.assertEqual(self.pad.buttons["inc2"].cget("text"), "+100")
+        self.tap("inc2")                      # 1234 + 100 = 1334
+        self.tap("dec0")                      # 1334 - 1   = 1333
+        self.tap("enter")
+        self.proc.wait(timeout=10)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "1333")
 
     def test_decimal_point_and_keys_method(self):
         import clicpy

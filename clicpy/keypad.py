@@ -9,6 +9,11 @@ on-screen keyboard).
     1 2 3 ⏎        C : clear the whole field
     0 , −          ⏎ : Enter
 
+    +0,001 +0,01 +0,1  ⟳    increment buttons: add or subtract a step to the
+    −0,001 −0,01 −0,1       number in the field; the steps follow its decimals
+                            (1,234 -> 0,001 0,01 0,1; 1234 -> 1 10 100);
+                            ⟳ reads the field again to update them
+
 Long press or right-click: decimal separator, size, typing method, always on
 top, quit.
 
@@ -24,6 +29,7 @@ import sys
 import time
 import tkinter as tk
 import traceback
+from decimal import Decimal, InvalidOperation
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
@@ -32,7 +38,8 @@ if WINDOWS:
 
 SIZES = {"small": 40, "medium": 52, "large": 68}  # side of a key, in pixels
 DEFAULTS = {"separator": ",", "size": "medium", "method": "unicode", "topmost": True,
-            "position": None}
+            "position": None, "increments": True, "decimals": 3}
+STEPS = 3  # increment buttons per row: 10^-d, 10^-d+1, 10^-d+2
 
 # (label, action, row, column, height in rows)
 LAYOUT = [
@@ -46,7 +53,63 @@ COLORS = {  # background, pressed background, text
     "func": ("#dcdcdc", "#b8b8b8", "#111111"),
     "clear": ("#f3d6d6", "#e0b0b0", "#8a1010"),
     "enter": ("#2f6fb3", "#1f4f86", "#ffffff"),
+    "inc": ("#dcefdc", "#b5d9b5", "#14501a"),
+    "dec": ("#f6e3cc", "#e5c49c", "#6b3a00"),
 }
+
+# --------------------------------------------------------------------------
+# Increments (no Windows dependency)
+# --------------------------------------------------------------------------
+_NUMBER = re.compile(r"[-+\u2212]?(?:\d+(?:[.,]\d*)?|[.,]\d+)")
+
+
+def decimals_of(text: str) -> int | None:
+    """Number of digits after the decimal separator of the first number in
+    ``text`` (None if there is no number)."""
+    m = _NUMBER.search(text)
+    if not m:
+        return None
+    num = m.group()
+    for sep in ".,":
+        if sep in num:
+            return len(num) - num.index(sep) - 1
+    return 0
+
+
+def step_label(index: int, decimals: int, separator: str) -> str:
+    """Step of button ``index`` (0 = finest) for a number with ``decimals``
+    decimals, e.g. (0, 3) -> "0,001", (2, 0) -> "100"."""
+    return f"{Decimal(1).scaleb(index - decimals):f}".replace(".", separator)
+
+
+def apply_step(text: str, index: int, direction: int, default_separator: str = ",",
+               default_decimals: int = 3) -> tuple[str, int]:
+    """Add (direction=1) or subtract (-1) the step ``index`` to the first number
+    in ``text``. Keeps its number of decimals, its separator and the text
+    around it ("1,234 V" -> "1,244 V"). An empty field counts as 0.
+
+    Returns (new text, number of decimals)."""
+    m = _NUMBER.search(text)
+    if m is None:
+        if text.strip():
+            raise ValueError(f"No number in the field: {text!r}")
+        prefix, num, suffix = "", "0" + (
+            default_separator + "0" * default_decimals if default_decimals else ""), ""
+    else:
+        prefix, num, suffix = text[:m.start()], m.group(), text[m.end():]
+    decimals = decimals_of(num)
+    separator = "," if "," in num else "." if "." in num else default_separator
+    try:
+        value = Decimal(num.replace("\u2212", "-").replace(",", "."))
+    except InvalidOperation:
+        raise ValueError(f"Not a number: {num!r}") from None
+    new = value + direction * Decimal(1).scaleb(index - decimals)
+    if new == 0:
+        new = abs(new)  # no "-0,000"
+    result = f"{new:.{decimals}f}".replace(".", separator)
+    if num.startswith("+") and new > 0:
+        result = "+" + result
+    return prefix + result + suffix, decimals
 
 
 def settings_path() -> str:
@@ -95,8 +158,9 @@ class Keypad:
         font = ("Segoe UI", max(10, size * 2 // 5), "bold")
         for col in range(4):
             self.frame.grid_columnconfigure(col, minsize=size, uniform="k")
-        for row in range(4):
-            self.frame.grid_rowconfigure(row, minsize=size, uniform="k")
+        for row in range(6):
+            self.frame.grid_rowconfigure(row, minsize=size if row < 4 else 0,
+                                         uniform="k" if row < 4 else "")
         self.buttons = {}
         for label, action, row, col, span in LAYOUT:
             kind = ("enter" if action == "enter" else "clear" if action == "clear"
@@ -113,7 +177,45 @@ class Keypad:
             btn.grid(row=row, column=col, rowspan=span, sticky="nsew", padx=1, pady=1)
             btn.bind("<Button-3>", self._show_menu)
             self.buttons[action] = btn
+        if self.cfg.get("increments", True):
+            self._build_increments(size)
         self.frame.bind("<Button-3>", self._show_menu)
+
+    def _build_increments(self, size: int) -> None:
+        """Two rows under the keypad: +steps, -steps, and ⟳ to read the field."""
+        font = ("Segoe UI", max(7, size * 2 // 11), "bold")
+        height = max(24, size * 2 // 3)
+        for row, kind, sign in ((4, "inc", "+"), (5, "dec", "−")):
+            self.frame.grid_rowconfigure(row, minsize=height)
+            bg, active, fg = COLORS[kind]
+            for i in range(STEPS):
+                btn = tk.Button(self.frame, font=font, bg=bg, fg=fg,
+                                activebackground=active, activeforeground=fg,
+                                relief="flat", bd=0, highlightthickness=0, takefocus=0,
+                                width=1, height=1, padx=0, pady=0,
+                                command=lambda a=f"{kind}{i}": self.press(a))
+                btn.grid(row=row, column=i, sticky="nsew", padx=1, pady=1)
+                btn.bind("<Button-3>", self._show_menu)
+                self.buttons[f"{kind}{i}"] = btn
+        bg, active, fg = COLORS["func"]
+        btn = tk.Button(self.frame, text="⟳", font=("Segoe UI", max(10, size * 2 // 5), "bold"),
+                        bg=bg, fg=fg, activebackground=active, activeforeground=fg,
+                        relief="flat", bd=0, highlightthickness=0, takefocus=0,
+                        width=1, height=1, padx=0, pady=0,
+                        command=lambda: self.press("read"))
+        btn.grid(row=4, column=3, rowspan=2, sticky="nsew", padx=1, pady=1)
+        btn.bind("<Button-3>", self._show_menu)
+        self.buttons["read"] = btn
+        self._update_step_labels()
+
+    def _update_step_labels(self, separator: str | None = None) -> None:
+        sep = separator or self.cfg["separator"]
+        d = int(self.cfg.get("decimals", 3))
+        for i in range(STEPS):
+            label = step_label(i, d, sep)
+            if "inc0" in self.buttons:
+                self.buttons[f"inc{i}"].configure(text="+" + label)
+                self.buttons[f"dec{i}"].configure(text="−" + label)
 
     def _build_menu(self) -> None:
         m = self.menu = tk.Menu(self.root, tearoff=0)
@@ -121,6 +223,7 @@ class Keypad:
         self.size_var = tk.StringVar(value=self.cfg["size"])
         self.method_var = tk.StringVar(value=self.cfg["method"])
         self.topmost_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
+        self.increments_var = tk.BooleanVar(value=bool(self.cfg.get("increments", True)))
         sep = tk.Menu(m, tearoff=0)
         for value, label in ((",", "Comma ( , )"), (".", "Dot ( . )")):
             sep.add_radiobutton(label=label, value=value, variable=self.sep_var,
@@ -137,6 +240,8 @@ class Keypad:
         m.add_cascade(label="Decimal separator", menu=sep)
         m.add_cascade(label="Key size", menu=size)
         m.add_cascade(label="Typing method", menu=method)
+        m.add_checkbutton(label="Increment buttons (+ / −)", variable=self.increments_var,
+                          command=self._options_changed)
         m.add_checkbutton(label="Always on top", variable=self.topmost_var,
                           command=self._options_changed)
         m.add_separator()
@@ -146,13 +251,16 @@ class Keypad:
         self.menu.tk_popup(event.x_root, event.y_root)
 
     def _options_changed(self) -> None:
-        old_size = self.cfg["size"]
+        old = (self.cfg["size"], self.cfg.get("increments", True))
         self.cfg.update(separator=self.sep_var.get(), size=self.size_var.get(),
-                        method=self.method_var.get(), topmost=self.topmost_var.get())
-        if self.cfg["size"] != old_size:
+                        method=self.method_var.get(), topmost=self.topmost_var.get(),
+                        increments=self.increments_var.get())
+        if (self.cfg["size"], self.cfg["increments"]) != old:
             self._build_keys()
+            self.root.geometry("")  # shrink or grow to the new keys
         else:
             self.buttons["sep"].configure(text=self.cfg["separator"])
+            self._update_step_labels()
         self._apply_window_styles()
         self._save()
 
@@ -170,6 +278,10 @@ class Keypad:
                 clear_field("ctrl-a")
             elif action == "enter":
                 w.press_key(w.VK_RETURN)
+            elif action == "read":
+                self._read_steps()
+            elif action[:3] in ("inc", "dec"):
+                self._increment(int(action[3:]), 1 if action.startswith("inc") else -1)
             else:
                 char = self.cfg["separator"] if action == "sep" else action
                 write(char, method=self.cfg["method"])
@@ -177,6 +289,48 @@ class Keypad:
         except Exception as exc:  # shown in the title bar
             self.root.title("Keypad – error")
             self._error = str(exc)
+
+    def _read_field(self) -> str:
+        """Text of the field that has the focus: Ctrl+A, Ctrl+C, read the
+        clipboard. The previous clipboard text is put back."""
+        previous = w.get_clipboard_text()
+        try:
+            w.clear_clipboard()
+            w.hotkey(w.VK_CONTROL, ord("A"))
+            w.hotkey(w.VK_CONTROL, ord("C"))
+            text = None
+            deadline = time.monotonic() + 0.5
+            while text is None and time.monotonic() < deadline:
+                time.sleep(0.03)
+                text = w.get_clipboard_text()
+            return (text or "").strip()   # nothing copied: empty field
+        finally:
+            if previous is not None:
+                w.set_clipboard_text(previous)
+            else:
+                w.clear_clipboard()
+
+    def _remember_decimals(self, text: str) -> None:
+        d = decimals_of(text)
+        if d is not None:
+            self.cfg["decimals"] = d
+            m = _NUMBER.search(text)
+            sep = "," if "," in m.group() else "." if "." in m.group() else None
+            self._update_step_labels(sep)
+
+    def _read_steps(self) -> None:
+        """⟳: adapt the step buttons to the number in the field."""
+        text = self._read_field()
+        w.press_key(w.VK_END)  # deselect, caret at the end
+        self._remember_decimals(text)
+
+    def _increment(self, index: int, direction: int) -> None:
+        text = self._read_field()
+        new, _decimals = apply_step(text, index, direction, self.cfg["separator"],
+                                    int(self.cfg.get("decimals", 3)))
+        clear_field("ctrl-a")
+        write(new, method=self.cfg["method"])
+        self._remember_decimals(new)
 
     def _ensure_target_active(self) -> None:
         """Safety net: if the keypad took the focus anyway, give it back to
