@@ -259,8 +259,9 @@ python -m clicpy gui examples\measure.json      :: with initial settings
 
 1. **⚙** shows the settings: VISA addresses of both instruments, function
    ("Front panel" keeps the instrument's setting), formula, decimals, target
-   field. **Capture (hover + Ctrl)**: hover over the target field in the other
-   software and press **Ctrl**.
+   field. **⌖ Capture field (tap it)**: then tap the target field in the other
+   software (works with a touch screen only; with a mouse, click it, or hover
+   over it and press **Ctrl**).
 2. **▶ Start**: A, B and the result update continuously. The detected model is
    shown above each measurement.
 3. **Click a value** to send it to the field. It is sent without a unit, with
@@ -402,9 +403,12 @@ presets.bat my_values.json
 python -m clicpy presets my_values.json
 ```
 
-1. Click **⌖ Field**, hover over the target field in the other application and
-   press **Ctrl** (Esc cancels). The field (window, x, y) is saved into the
-   JSON file, so this is needed only once.
+1. Tap **⌖ Field**, then tap the target field in the other application. With
+   a mouse, click it, or hover over it and press **Ctrl**. Tapping the presets
+   window cancels (so does Esc, or waiting 30 s). The field (window, x, y) is
+   saved into the JSON file, so this is needed only once.
+
+   The tap also reaches the application: tap an input field, not a button.
 2. Click a button: its value is typed into the field.
 
 Values are typed exactly as written: `"1,234"` stays `1,234`. The line under

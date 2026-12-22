@@ -266,7 +266,7 @@ class App:
         self.x_var, self.y_var = tk.StringVar(), tk.StringVar()
         pair("X", lambda p: ttk.Entry(p, textvariable=self.x_var, width=5),
              "Y", lambda p: ttk.Entry(p, textvariable=self.y_var, width=5))
-        self.capture_button = ttk.Button(sf, text="Capture (hover + Ctrl)",
+        self.capture_button = ttk.Button(sf, text="⌖ Capture field (tap it)",
                                          command=self.capture)
         self.capture_button.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(2, 1))
         r += 1
@@ -479,13 +479,13 @@ class App:
             return
         self.capturing = True
         self.capture_button.configure(state="disabled")
-        self.set_status("Hover over the target field with the mouse, then press Ctrl "
-                        "(Esc to cancel).")
+        self.set_status("Tap the target field (or hover over it and press Ctrl). "
+                        "Tap this window to cancel.")
+        own = self.root.winfo_id()
 
         def job():
-            from .capture import capture_points
-            points = capture_points(count=1)
-            self.events.put(("captured", points[0] if points else None))
+            from .capture import capture_point
+            self.events.put(("captured", capture_point(ignore=(own,))))
 
         threading.Thread(target=job, daemon=True, name="capture").start()
 

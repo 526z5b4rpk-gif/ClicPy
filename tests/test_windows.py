@@ -137,6 +137,46 @@ class TestWindowsHandling(unittest.TestCase):
         self.assertEqual(result[0].window, title)
         self.assertEqual((result[0].x, result[0].y), (60, 35))
 
+    def _capture_point_with(self, action, ignore=()):
+        import threading
+        from clicpy.capture import capture_point
+        title = f"Tap {os.getpid()} {len(self.procs)}"
+        win = self._target(title)
+        result = []
+        t = threading.Thread(target=lambda: result.append(
+            capture_point(ignore=tuple(h or win.hwnd for h in ignore), timeout=10)),
+            daemon=True)
+        t.start()
+        time.sleep(0.3)
+        action(win)
+        t.join(timeout=12)
+        self.assertFalse(t.is_alive())
+        return title, result[0]
+
+    def test_capture_point_by_tap(self):
+        def tap(win):
+            w.mouse_click(*w.client_to_screen(win.hwnd, 60, 35))
+        title, point = self._capture_point_with(tap)
+        self.assertIsNotNone(point)
+        self.assertEqual(point.window, title)
+        self.assertEqual((point.x, point.y), (60, 35))
+
+    def test_capture_point_tap_on_own_window_cancels(self):
+        def tap(win):
+            w.mouse_click(*w.client_to_screen(win.hwnd, 60, 35))
+        _title, point = self._capture_point_with(tap, ignore=(0,))  # 0 = the target
+        self.assertIsNone(point)
+
+    def test_capture_point_by_ctrl(self):
+        def hover_ctrl(win):
+            w.move_mouse(*w.client_to_screen(win.hwnd, 50, 30))
+            time.sleep(0.1)
+            w._send_key_event(w.VK_CONTROL, up=False)
+            time.sleep(0.1)
+            w._send_key_event(w.VK_CONTROL, up=True)
+        title, point = self._capture_point_with(hover_ctrl)
+        self.assertEqual((point.window, point.x, point.y), (title, 50, 30))
+
     def test_generated_scenario(self):
         from clicpy.capture import Point, to_scenario
         pts = [Point("App", "app.exe", 1, 2, 0, 0), Point("App", "app.exe", 3, 4, 0, 0)]

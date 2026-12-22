@@ -18,8 +18,9 @@ selects the series shown::
       "Series B": ["0,5", "1,5"]
     }
 
-The target field can be captured from the window itself (hover + Ctrl); it is
-then saved into the JSON file.
+The target field is captured from the window itself (tap ⌖ Field, then tap
+the field, or hover over it and press Ctrl); it is then saved into the JSON
+file.
 
 Launch: ``python -m clicpy presets presets.json``
 """
@@ -320,12 +321,12 @@ class PresetsApp:
             return
         self.capturing = True
         self._set_buttons("disabled")
-        self.set_status("Hover over the field, press Ctrl (Esc: cancel)")
+        self.set_status("Tap the target field (tap here: cancel)")
+        own = self.root.winfo_id()
 
         def job():
-            from .capture import capture_points
-            points = capture_points(count=1)
-            self.events.put(("captured", points[0] if points else None))
+            from .capture import capture_point
+            self.events.put(("captured", capture_point(ignore=(own,))))
 
         threading.Thread(target=job, daemon=True, name="capture").start()
 

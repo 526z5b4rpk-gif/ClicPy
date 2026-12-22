@@ -1,4 +1,5 @@
-"""Field coordinate capture: hover over a field, press Ctrl."""
+"""Field coordinate capture: tap (or click) the field, or hover over it and
+press Ctrl."""
 
 from __future__ import annotations
 
@@ -8,6 +9,7 @@ from dataclasses import asdict, dataclass
 
 from . import winapi as w
 
+VK_LBUTTON, VK_RBUTTON = 0x01, 0x02
 VK_LCONTROL, VK_RCONTROL = 0xA2, 0xA3
 _IGNORED = {w.VK_CONTROL, VK_LCONTROL, VK_RCONTROL}
 
@@ -81,6 +83,65 @@ def capture_points(count: int | None = None, on_capture=None,
     return points
 
 
+def point_at(sx: int, sy: int) -> Point | None:
+    hwnd = w.window_at(sx, sy)
+    if not hwnd:
+        return None
+    win = w.window_info(hwnd)
+    x, y = w.screen_to_client(hwnd, sx, sy)
+    return Point(win.title, win.process, x, y, sx, sy)
+
+
+def capture_point(ignore: tuple[int, ...] = (), timeout: float = 30.0,
+                  poll: float = 0.01) -> Point | None:
+    """Capture ONE field, for touch screens as well as mouse and keyboard:
+
+    - tap (or click) the field: its position is recorded (the tap also
+      reaches the application, which simply focuses the field);
+    - or hover over it with the mouse and press Ctrl alone.
+
+    Returns None if cancelled: a tap on one of the ``ignore`` windows (the
+    window that started the capture), Esc, or ``timeout`` seconds.
+    """
+    buttons = (VK_LBUTTON, VK_RBUTTON)   # both: left-handed mouse settings
+    # Wait until the tap that started the capture is over
+    deadline = time.monotonic() + 3
+    while any(w.is_key_down(vk) for vk in buttons) and time.monotonic() < deadline:
+        time.sleep(poll)
+    for vk in (*buttons, w.VK_ESCAPE, w.VK_CONTROL):
+        w.key_state(vk)                  # reset the "pressed since" flags
+    ignore_roots = {w.root_window(h) for h in ignore if h}
+    ctrl_was_down = combo = False
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        esc_down, esc_tapped = w.key_state(w.VK_ESCAPE)
+        if esc_down or esc_tapped:
+            return None
+        for vk in buttons:
+            down, tapped = w.key_state(vk)
+            if down or tapped:
+                sx, sy = w.get_cursor_pos()  # a touch moves the cursor to the tap
+                if w.window_at(sx, sy) in ignore_roots:
+                    return None
+                return point_at(sx, sy)
+        ctrl, ctrl_tapped = w.key_state(w.VK_CONTROL)
+        hover = False
+        if ctrl:
+            combo = combo or _other_key_down()
+        elif ctrl_was_down:
+            hover, combo = not combo, False   # Ctrl released: alone, or a shortcut
+        elif ctrl_tapped:
+            hover = True                      # pressed and released between two reads
+        ctrl_was_down = ctrl
+        if hover:
+            point = point_under_cursor()
+            if point is not None and w.window_at(point.screen_x, point.screen_y) \
+                    not in ignore_roots:
+                return point
+        time.sleep(poll)
+    return None
+
+
 def to_scenario(points: list[Point]) -> dict:
     """Build a JSON scenario (fill in the values afterwards)."""
     titles = {p.window for p in points}
@@ -103,5 +164,5 @@ def save_scenario(points: list[Point], path: str) -> None:
         fh.write("\n")
 
 
-__all__ = ["Point", "point_under_cursor", "capture_points", "to_scenario",
+__all__ = ["Point", "point_under_cursor", "point_at", "capture_point", "capture_points", "to_scenario",
            "save_scenario", "asdict"]
